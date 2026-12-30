@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Conversation Assistant",
+    "slug": "conversation-assistant",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic"
+  }
+}
