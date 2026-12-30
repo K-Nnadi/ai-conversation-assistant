@@ -1,0 +1,22 @@
+{
+  "name": "conversation-assistant",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun run --filter '*' typecheck",
+    "dev:desktop": "bun run --filter @conversation-assistant/desktop tauri -- dev",
+    "build:desktop": "bun run --filter @conversation-assistant/desktop tauri -- build",
+    "spike:api": "bun run --filter @conversation-assistant/api start",
+    "spike:api:db": "bun run --filter @conversation-assistant/api spike:db"
+  },
+  "engines": {
+    "bun": ">=1.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}

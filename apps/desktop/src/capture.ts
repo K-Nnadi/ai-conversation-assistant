@@ -1,0 +1,53 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export type CaptureStatus = "idle" | "capturing" | "paused" | "error";
+
+export interface OutputDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface CaptureSnapshot {
+  status: CaptureStatus;
+  deviceId: string | null;
+  deviceName: string | null;
+  rms: number;
+  peak: number;
+  framesCaptured: number;
+  overruns: number;
+  error: string | null;
+}
+
+export function listOutputDevices(): Promise<OutputDevice[]> {
+  return invoke("list_output_devices");
+}
+
+export function startCapture(deviceId?: string): Promise<CaptureSnapshot> {
+  return invoke("start_capture", { deviceId: deviceId ?? null });
+}
+
+export function pauseCapture(): Promise<CaptureSnapshot> {
+  return invoke("pause_capture");
+}
+
+export function resumeCapture(): Promise<CaptureSnapshot> {
+  return invoke("resume_capture");
+}
+
+export function stopCapture(): Promise<CaptureSnapshot> {
+  return invoke("stop_capture");
+}
+
+export function getCaptureSnapshot(): Promise<CaptureSnapshot> {
+  return invoke("get_capture_snapshot");
+}
+
+export function onCaptureUpdate(
+  handler: (snapshot: CaptureSnapshot) => void,
+): Promise<UnlistenFn> {
+  return listen<CaptureSnapshot>("capture-update", (event) => {
+    handler(event.payload);
+  });
+}
