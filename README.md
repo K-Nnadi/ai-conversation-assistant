@@ -39,6 +39,8 @@ After a detected question, the overlay shows a suggested reply. Tap **Reply** to
 
 See [docs/phase-2-transcription.md](docs/phase-2-transcription.md) for transcription providers and [docs/phase-3-replies.md](docs/phase-3-replies.md) for the reply path.
 
+Billing uses a 15-minute free trial, a one-off session pass, and a Pro subscription. The overlay shows remaining allowance. Stripe secret keys and webhook secrets stay in environment variables on the API. If those keys are missing, checkout and webhook verification fail with a clear error instead of granting paid access. See [docs/billing.md](docs/billing.md).
+
 ## Mobile companion
 
 The Expo app in `apps/mobile` follows a desktop session. It does not use the phone microphone. If Firebase credentials are not configured, sign in with the development account and the same user ID as the overlay (`dev-user`). See [docs/phase-m1-mobile-companion.md](docs/phase-m1-mobile-companion.md).

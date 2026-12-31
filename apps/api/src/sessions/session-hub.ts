@@ -40,6 +40,9 @@ import { generateSessionReview } from "../history/summary";
 import type { KnowledgeHit } from "../knowledge/types";
 import { pcm16leToWav } from "../history/wav";
 import { SessionEventLog } from "./event-log";
+import { EntitlementService } from "../billing/entitlement-service";
+import { MemoryEntitlementStore } from "../billing/entitlement-store";
+import { ALLOWANCE_EXHAUSTED_MESSAGE } from "../billing/plans";
 
 const MAX_RECORDING_BYTES = 60 * 1024 * 1024;
 
@@ -97,6 +100,7 @@ export interface LiveSession {
   audioMs: number;
   transcriptionUnits: number;
   answerTokens: number;
+  entitlementMs: number;
   lastAudioSequence: number;
 }
 
@@ -135,6 +139,9 @@ export class SessionHub {
     private readonly providerFactory: () => TranscriptionProvider = selectTranscriptionProvider,
     private readonly answerProviderFactory: () => AnswerProvider | null = selectAnswerProvider,
     private readonly hooks: SessionHubHooks = {},
+    private readonly entitlements: EntitlementService = new EntitlementService(
+      new MemoryEntitlementStore(),
+    ),
   ) {}
 
   async createSession(
@@ -159,6 +166,7 @@ export class SessionHub {
       audioMs: 0,
       transcriptionUnits: 0,
       answerTokens: 0,
+      entitlementMs: 0,
       lastAudioSequence: 0,
       log: new SessionEventLog(""),
       listeners: new Set(),
@@ -246,6 +254,7 @@ export class SessionHub {
           audioMs: 0,
           transcriptionUnits: 0,
           answerTokens: 0,
+          entitlementMs: 0,
           lastAudioSequence: 0,
           log: new SessionEventLog(id),
           listeners: new Set(),
@@ -374,6 +383,7 @@ export class SessionHub {
         session.config.knowledgeSourceIds,
       );
     }
+    await this.entitlements.assertCanStart(session.userId);
     session.status = transitionSession(session.status, "capturing");
     session.lifecycle = "active";
     try {
@@ -406,6 +416,7 @@ export class SessionHub {
 
   async resume(sessionId: string, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
+    await this.entitlements.assertCanStart(session.userId);
     session.status = transitionSession(session.status, "capturing");
     session.lifecycle = "active";
     this.publish(session, { type: "session.resumed", status: "capturing" });
@@ -504,13 +515,21 @@ export class SessionHub {
     session.lastAudioSequence = sequence;
     const pcm = decodeBase64Pcm(payload);
     this.captureRecording(session, pcm);
-    session.audioMs += audioMsFromPcm16leBytes(pcm.byteLength);
+    const chunkMs = audioMsFromPcm16leBytes(pcm.byteLength);
+    const usage = await this.entitlements.consume(session.userId, chunkMs);
+    session.audioMs += usage.meteredAudioMs;
+    session.entitlementMs += usage.chargedEntitlementMs;
     session.transcriptionUnits = Math.ceil(session.audioMs / 1000);
-    await session.transcription?.sendAudio(pcm);
-    if (session.audioMs - session.lastUsageEmitMs >= 1000) {
+    if (usage.chargedEntitlementMs > 0) {
+      await session.transcription?.sendAudio(pcm);
+    }
+    if (session.audioMs - session.lastUsageEmitMs >= 1000 || usage.exhausted) {
       session.lastUsageEmitMs = session.audioMs;
       this.emitUsage(session);
       await this.persistUsage(session);
+    }
+    if (usage.exhausted) {
+      await this.stopForAllowance(session);
     }
   }
 
@@ -721,6 +740,19 @@ export class SessionHub {
     session.answerAbort = null;
   }
 
+  private async stopForAllowance(session: RuntimeSession): Promise<void> {
+    this.publish(session, {
+      type: "session.error",
+      code: "allowance_exhausted",
+      message: ALLOWANCE_EXHAUSTED_MESSAGE,
+    });
+    await this.end(
+      session.id,
+      session.userId,
+      session.config.history === "save",
+    );
+  }
+
   private emitUsage(session: RuntimeSession): void {
     this.publish(session, {
       type: "session.usage.updated",
@@ -762,6 +794,7 @@ export class SessionHub {
       audioMs: session.audioMs,
       transcriptionUnits: session.transcriptionUnits,
       answerTokens: session.answerTokens,
+      entitlementMs: session.entitlementMs,
       lastAudioSequence: session.lastAudioSequence,
     };
   }
@@ -893,6 +926,8 @@ export class SessionHub {
       Math.round(session.audioMs),
       session.transcriptionUnits,
       session.answerTokens,
+      session.userId,
+      session.entitlementMs,
     );
   }
 

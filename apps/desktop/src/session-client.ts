@@ -229,12 +229,27 @@ export class SessionClient {
       },
     });
     if (!response.ok) {
-      const text = await response.text();
-      throw new Error(text || `API request failed: ${response.status}`);
+      throw new Error(await readApiError(response));
     }
     if (response.status === 204) {
       return undefined as T;
     }
     return (await response.json()) as T;
   }
+}
+
+async function readApiError(response: Response): Promise<string> {
+  const text = await response.text();
+  try {
+    const parsed = JSON.parse(text) as { message?: string | string[] };
+    if (typeof parsed.message === "string") {
+      return parsed.message;
+    }
+    if (Array.isArray(parsed.message)) {
+      return parsed.message.join(" ");
+    }
+  } catch {
+    // Fall through to the raw body.
+  }
+  return text || `API request failed: ${response.status}`;
 }

@@ -130,4 +130,46 @@ export class UsageRecordEntity {
 
   @Column({ name: "answer_tokens", type: "int" })
   answerTokens!: number;
+
+  @Column({ name: "user_id", type: "text", nullable: true })
+  userId!: string | null;
+
+  @Column({ name: "entitlement_ms", type: "int" })
+  entitlementMs!: number;
+}
+
+@Entity({ name: "entitlements" })
+export class EntitlementEntity {
+  @PrimaryColumn({ name: "user_id", type: "text" })
+  userId!: string;
+
+  @Column({ type: "text" })
+  plan!: string;
+
+  @Column({ type: "text" })
+  status!: string;
+
+  @Column({ name: "allowance_ms", type: "int" })
+  allowanceMs!: number;
+
+  @Column({ name: "consumed_ms", type: "int" })
+  consumedMs!: number;
+
+  @Column({ name: "audio_ms", type: "int" })
+  audioMs!: number;
+}
+
+@Entity({ name: "billing_events" })
+export class BillingEventEntity {
+  @PrimaryColumn("text")
+  id!: string;
+
+  @Column({ type: "text" })
+  type!: string;
+
+  @Column({ type: "text" })
+  status!: string;
+
+  @Column({ type: "jsonb" })
+  payload!: Record<string, unknown>;
 }
