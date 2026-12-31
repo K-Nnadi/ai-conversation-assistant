@@ -1,0 +1,120 @@
+import { describe, expect, test } from "bun:test";
+import type { SessionEventEnvelope } from "@conversation-assistant/realtime-protocol";
+import {
+  applySessionEvent,
+  applySessionEvents,
+  emptyLiveState,
+} from "./live-state";
+
+function envelope(
+  sequence: number,
+  payload: SessionEventEnvelope["payload"],
+  eventId = `evt_${sequence}`,
+): SessionEventEnvelope {
+  return {
+    sessionId: "sess_1",
+    eventId,
+    sequence,
+    serverTimestamp: "2026-12-31T00:00:00.000Z",
+    payload,
+  };
+}
+
+describe("companion live state", () => {
+  test("renders question, streamed answer, transcript, and translation", () => {
+    const state = applySessionEvents(emptyLiveState, [
+      envelope(1, {
+        type: "session.started",
+        mode: "technical_qa",
+        status: "capturing",
+      }),
+      envelope(2, {
+        type: "transcript.final",
+        segmentId: "seg_1",
+        text: "How do you handle retries?",
+        startedAtMs: 0,
+        endedAtMs: 800,
+      }),
+      envelope(3, {
+        type: "translation.final",
+        segmentId: "seg_1",
+        sourceLanguage: "en",
+        targetLanguage: "fr",
+        text: "Comment gérez-vous les nouvelles tentatives ?",
+        uncertain: false,
+      }),
+      envelope(4, {
+        type: "question.detected",
+        questionId: "q1",
+        text: "How do you handle retries?",
+        confidence: 0.9,
+        manual: false,
+      }),
+      envelope(5, {
+        type: "answer.started",
+        answerId: "a1",
+        questionId: "q1",
+      }),
+      envelope(6, {
+        type: "answer.delta",
+        answerId: "a1",
+        delta: "Start with ",
+      }),
+      envelope(7, {
+        type: "answer.completed",
+        answerId: "a1",
+        text: "Start with the tradeoff.",
+      }),
+    ]);
+
+    expect(state.desktopStatus).toBe("capturing");
+    expect(state.question?.text).toBe("How do you handle retries?");
+    expect(state.answer.text).toBe("Start with the tradeoff.");
+    expect(state.lines[0]?.text).toBe("How do you handle retries?");
+    expect(state.translations[0]?.text).toContain("tentatives");
+  });
+
+  test("ignores replayed events so answers are not duplicated", () => {
+    const first = applySessionEvents(emptyLiveState, [
+      envelope(1, {
+        type: "answer.started",
+        answerId: "a1",
+        questionId: "q1",
+      }),
+      envelope(2, {
+        type: "answer.delta",
+        answerId: "a1",
+        delta: "Keep the timeout bounded.",
+      }),
+      envelope(3, {
+        type: "answer.completed",
+        answerId: "a1",
+        text: "Keep the timeout bounded.",
+      }),
+    ]);
+    const replayed = applySessionEvent(
+      first,
+      envelope(2, {
+        type: "answer.delta",
+        answerId: "a1",
+        delta: "Keep the timeout bounded.",
+      }),
+    );
+    const completedAgain = applySessionEvent(
+      replayed,
+      envelope(
+        3,
+        {
+          type: "answer.completed",
+          answerId: "a1",
+          text: "Keep the timeout bounded.",
+        },
+        "evt_3",
+      ),
+    );
+
+    expect(completedAgain.answer.draft).toBe("Keep the timeout bounded.");
+    expect(completedAgain.answer.text).toBe("Keep the timeout bounded.");
+    expect(completedAgain.lastSequence).toBe(3);
+  });
+});

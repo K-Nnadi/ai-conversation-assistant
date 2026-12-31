@@ -16,7 +16,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     devAuthSecret: env.DEV_AUTH_SECRET ?? "dev-only-conversation-assistant",
     corsOrigins: (
       env.CORS_ORIGINS ??
-      "http://localhost:1420,http://127.0.0.1:1420,https://tauri.localhost,http://tauri.localhost"
+      "http://localhost:1420,http://127.0.0.1:1420,https://tauri.localhost,http://tauri.localhost,http://localhost:8081,http://127.0.0.1:8081,http://localhost:19006,http://127.0.0.1:19006"
     )
       .split(",")
       .map((value) => value.trim())

@@ -1,0 +1,119 @@
+import { describe, expect, test } from "bun:test";
+import {
+  CompanionClient,
+  type CompanionSocket,
+  type ConnectionState,
+} from "./companion-client";
+
+class FakeSocket implements CompanionSocket {
+  readyState = 0;
+  sent: string[] = [];
+  private listeners = new Map<string, Array<(event: { data?: unknown }) => void>>();
+
+  constructor(readonly url: string) {}
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.readyState = 3;
+    this.emit("close", {});
+  }
+
+  addEventListener(
+    type: "open" | "message" | "close" | "error",
+    listener: (event: { data?: unknown }) => void,
+  ): void {
+    const current = this.listeners.get(type) ?? [];
+    current.push(listener);
+    this.listeners.set(type, current);
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.emit("open", {});
+  }
+
+  message(data: unknown): void {
+    this.emit("message", { data });
+  }
+
+  private emit(type: string, event: { data?: unknown }): void {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(event);
+    }
+  }
+}
+
+describe("companion client", () => {
+  test("subscribes without audio and resumes from the last cursor", async () => {
+    const sockets: FakeSocket[] = [];
+    const events: number[] = [];
+    const statuses: ConnectionState[] = [];
+    const client = new CompanionClient({
+      token: "dev-token",
+      sessionId: "sess_1",
+      lastSequence: 4,
+      createSocket: (url) => {
+        const socket = new FakeSocket(url);
+        sockets.push(socket);
+        return socket;
+      },
+      onEvent: (event) => {
+        events.push(event.sequence);
+      },
+      onStatus: (status) => {
+        statuses.push(status);
+      },
+    });
+
+    client.start();
+    const first = sockets[0];
+    expect(first?.url).toContain("sessionId=sess_1");
+    expect(first?.url).toContain("lastAcknowledgedSequence=4");
+    expect(first?.url).toContain("token=dev-token");
+    first?.open();
+    first?.message(
+      JSON.stringify({
+        sessionId: "sess_1",
+        eventId: "evt_5",
+        sequence: 5,
+        serverTimestamp: "2026-12-31T00:00:00.000Z",
+        payload: {
+          type: "transcript.final",
+          segmentId: "seg_1",
+          text: "Hello",
+          startedAtMs: 0,
+        },
+      }),
+    );
+    first?.message(
+      JSON.stringify({
+        sessionId: "sess_1",
+        eventId: "evt_5",
+        sequence: 5,
+        serverTimestamp: "2026-12-31T00:00:00.000Z",
+        payload: {
+          type: "transcript.final",
+          segmentId: "seg_1",
+          text: "Hello",
+          startedAtMs: 0,
+        },
+      }),
+    );
+
+    expect(events).toEqual([5]);
+    expect(first?.sent.some((item) => item.includes("\"type\":\"audio\""))).toBe(
+      false,
+    );
+    expect(client.cursor).toBe(5);
+
+    first?.close();
+    await Bun.sleep(800);
+    const second = sockets[1];
+    expect(second?.url).toContain("lastAcknowledgedSequence=5");
+    expect(statuses).toContain("reconnecting");
+    client.stop();
+  });
+});

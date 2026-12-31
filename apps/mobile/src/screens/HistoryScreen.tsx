@@ -1,0 +1,223 @@
+import { SESSION_MODE_LABELS, type SessionMode } from "@conversation-assistant/shared";
+import { useEffect, useState } from "react";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import {
+  deleteHistory,
+  getHistory,
+  listHistory,
+  renameHistory,
+  type HistoryDetail,
+  type HistoryListItem,
+} from "../api";
+import { colors, styles } from "../theme";
+
+interface HistoryScreenProps {
+  initialSessionId?: string;
+  onBack: () => void;
+}
+
+export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) {
+  const [query, setQuery] = useState("");
+  const [sessions, setSessions] = useState<HistoryListItem[]>([]);
+  const [selected, setSelected] = useState<HistoryDetail | null>(null);
+  const [rename, setRename] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function refresh() {
+    const listed = await listHistory({
+      q: query.trim() || undefined,
+      sort: "date",
+    });
+    setSessions(listed.sessions);
+  }
+
+  async function openSession(id: string) {
+    const detail = await getHistory(id);
+    setSelected(detail);
+    setRename(detail.name);
+  }
+
+  useEffect(() => {
+    void refresh().catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : String(loadError));
+    });
+  }, [query]);
+
+  useEffect(() => {
+    if (!initialSessionId) {
+      return;
+    }
+    void openSession(initialSessionId).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : String(loadError));
+    });
+  }, [initialSessionId]);
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Pressable onPress={onBack}>
+        <Text style={{ color: colors.accent }}>Back</Text>
+      </Pressable>
+      <Text style={styles.title}>History</Text>
+      <Text style={styles.subtitle}>
+        Review saved transcripts, questions, answers, translations, and sources.
+      </Text>
+      <TextInput
+        style={styles.input}
+        value={query}
+        placeholder="Search name, transcript, or question"
+        placeholderTextColor={colors.muted}
+        onChangeText={setQuery}
+      />
+      {error ? <Text style={styles.dangerText}>{error}</Text> : null}
+      {notice ? <Text style={styles.muted}>{notice}</Text> : null}
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Saved sessions</Text>
+        {sessions.length === 0 ? (
+          <Text style={styles.muted}>
+            {query.trim() ? "No sessions match these filters." : "No saved sessions yet."}
+          </Text>
+        ) : (
+          sessions.map((session) => (
+            <Pressable
+              key={session.id}
+              style={styles.secondaryButton}
+              onPress={() => {
+                void openSession(session.id).catch((loadError: unknown) => {
+                  setError(
+                    loadError instanceof Error ? loadError.message : String(loadError),
+                  );
+                });
+              }}
+            >
+              <Text style={styles.secondaryButtonText}>
+                {session.name || "Untitled session"} ·{" "}
+                {SESSION_MODE_LABELS[session.mode as SessionMode] ?? session.mode}
+              </Text>
+            </Pressable>
+          ))
+        )}
+      </View>
+
+      {selected ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Review</Text>
+          <TextInput style={styles.input} value={rename} onChangeText={setRename} />
+          <Pressable
+            style={styles.secondaryButton}
+            onPress={() => {
+              void renameHistory(selected.id, rename)
+                .then(async (next) => {
+                  setSelected(next);
+                  await refresh();
+                  setNotice("Session renamed.");
+                })
+                .catch((renameError: unknown) => {
+                  setError(
+                    renameError instanceof Error
+                      ? renameError.message
+                      : String(renameError),
+                  );
+                });
+            }}
+          >
+            <Text style={styles.secondaryButtonText}>Rename</Text>
+          </Pressable>
+          <Text style={styles.muted}>
+            {selected.endedAt?.slice(0, 10) ?? "No date"} · {selected.lifecycle} ·{" "}
+            {selected.hasRecording ? "recording available" : "transcript only"}
+          </Text>
+
+          <Text style={styles.label}>Transcript</Text>
+          {selected.transcript.length === 0 ? (
+            <Text style={styles.muted}>No transcript was saved.</Text>
+          ) : (
+            selected.transcript.map((line) => (
+              <Text key={line.segmentId} style={styles.body}>
+                {line.text}
+              </Text>
+            ))
+          )}
+
+          <Text style={styles.label}>Translations</Text>
+          {selected.translations.length === 0 ? (
+            <Text style={styles.muted}>No translations were saved.</Text>
+          ) : (
+            selected.translations.map((item, index) => (
+              <Text key={`${item.segmentId ?? "t"}-${index}`} style={styles.body}>
+                {item.text}
+              </Text>
+            ))
+          )}
+
+          <Text style={styles.label}>Questions</Text>
+          {selected.questions.length === 0 ? (
+            <Text style={styles.muted}>No questions were saved.</Text>
+          ) : (
+            selected.questions.map((question) => (
+              <Text key={question.questionId} style={styles.body}>
+                {question.text}
+              </Text>
+            ))
+          )}
+
+          <Text style={styles.label}>Answers</Text>
+          {selected.answers.length === 0 ? (
+            <Text style={styles.muted}>No AI-generated answers were saved.</Text>
+          ) : (
+            selected.answers.map((answer) => (
+              <View key={answer.answerId}>
+                <Text style={styles.body}>{answer.text}</Text>
+                {answer.sources.map((source) => (
+                  <Text key={`${answer.answerId}-${source.sourceId}`} style={styles.muted}>
+                    Source: {source.title}
+                  </Text>
+                ))}
+              </View>
+            ))
+          )}
+
+          <Text style={styles.label}>Attached sources</Text>
+          {selected.sources.length === 0 ? (
+            <Text style={styles.muted}>No sources were attached.</Text>
+          ) : (
+            selected.sources.map((source) => (
+              <Text key={source.id} style={styles.body}>
+                {source.title}
+              </Text>
+            ))
+          )}
+
+          {selected.summary ? (
+            <>
+              <Text style={styles.label}>Summary</Text>
+              <Text style={styles.body}>{selected.summary}</Text>
+            </>
+          ) : null}
+
+          <Pressable
+            style={styles.secondaryButton}
+            onPress={() => {
+              void deleteHistory(selected.id)
+                .then(async () => {
+                  setSelected(null);
+                  await refresh();
+                  setNotice("Session deleted.");
+                })
+                .catch((deleteError: unknown) => {
+                  setError(
+                    deleteError instanceof Error
+                      ? deleteError.message
+                      : String(deleteError),
+                  );
+                });
+            }}
+          >
+            <Text style={styles.secondaryButtonText}>Delete session</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+}

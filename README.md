@@ -1,6 +1,6 @@
 # Conversation Assistant
 
-Real-time conversation companion. This repository currently contains the Phase 0–1 desktop capture path, the Phase 2 live transcription path, and suggested replies.
+Real-time conversation companion. This repository currently contains the Phase 0–1 desktop capture path, the Phase 2 live transcription path, suggested replies, named session preparation, history review, and the Phase M1 mobile companion.
 
 ## Prerequisites
 
@@ -38,6 +38,14 @@ Use the pencil button to open preparation. A session starts as a saved draft; pr
 After a detected question, the overlay shows a suggested reply. Tap **Reply** to ask for a suggestion from the latest transcript if auto-detect misses it. Generated replies need an OpenAI key in overlay settings or `OPENAI_API_KEY`. Without that key, the overlay shows an error instead of inventing an answer. Indexed knowledge is used as untrusted reference material when it matches the question.
 
 See [docs/phase-2-transcription.md](docs/phase-2-transcription.md) for transcription providers and [docs/phase-3-replies.md](docs/phase-3-replies.md) for the reply path.
+
+## Mobile companion
+
+The Expo app in `apps/mobile` follows a desktop session. It does not use the phone microphone. If Firebase credentials are not configured, sign in with the development account and the same user ID as the overlay (`dev-user`). See [docs/phase-m1-mobile-companion.md](docs/phase-m1-mobile-companion.md).
+
+```bash
+bun run --filter @conversation-assistant/mobile start
+```
 
 ## Compatibility spike
 

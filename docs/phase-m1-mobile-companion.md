@@ -1,0 +1,33 @@
+# Phase M1 — Mobile companion
+
+The Expo app in `apps/mobile` is a desktop companion. The phone signs in, finds the signed-in user's active sessions, and follows the authenticated WebSocket. It does not use the microphone, does not send audio, and does not hold provider API keys.
+
+## Sign-in
+
+Firebase Auth is used only when Firebase credentials exist. This repository currently has no Firebase secrets. The mobile app therefore uses the existing development sign-in at `POST /v1/auth/dev` and says so on the sign-in screen.
+
+Use the same development user ID as the desktop overlay (`dev-user`) so both clients see the same sessions.
+
+## Companion flow
+
+1. Start or prepare a session on the desktop.
+2. Sign in on the phone.
+3. Open the active session from the companion home screen.
+4. The phone subscribes to `/v1/realtime` with the session ID and last acknowledged sequence.
+5. Live question, answer, transcript, and translation appear when those events exist.
+6. If the socket drops, the app reconnects and catches up from the cursor without duplicating answers.
+
+`GET /v1/sessions?lifecycle=live` returns only the signed-in user's capturing or paused sessions.
+
+## Out of scope for this pass
+
+Standalone microphone capture, background recording, and store submission are not included. Desktop capture, preparation, history, and billing stay on their existing paths.
+
+## Run
+
+```bash
+bun run dev:api
+bun run --filter @conversation-assistant/mobile start
+```
+
+Set `EXPO_PUBLIC_API_URL` when the phone cannot reach `http://127.0.0.1:3001`. A physical device needs the development machine's LAN address, and the API must listen on that interface.

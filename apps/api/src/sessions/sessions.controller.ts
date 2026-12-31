@@ -47,6 +47,19 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
+      if (
+        lifecycle === "live" ||
+        lifecycle === "active" ||
+        lifecycle === "paused"
+      ) {
+        const sessions = this.sessions.listLiveSessions(user.id);
+        return {
+          sessions:
+            lifecycle === "active" || lifecycle === "paused"
+              ? sessions.filter((session) => session.lifecycle === lifecycle)
+              : sessions,
+        };
+      }
       const sessions = this.sessions.listDrafts(user.id);
       return {
         sessions:

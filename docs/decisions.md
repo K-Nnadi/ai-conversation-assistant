@@ -21,6 +21,13 @@ Working name: `conversation-assistant`. The product brand is still undecided.
 - **No Redis:** Distributed coordination is deferred until a single realtime instance is insufficient.
 - **Secrets:** Provider keys and entitlements stay off the desktop client. Overlay settings send a key to the local API; the client never stores the raw key.
 
+## Confirmed for Phase M1
+
+- **Mobile companion first:** The Expo app follows a desktop session over the authenticated WebSocket. It does not capture microphone audio.
+- **Development auth until Firebase exists:** If Firebase credentials are missing, mobile sign-in uses `POST /v1/auth/dev` and the UI says so.
+- **Active-session discovery:** `GET /v1/sessions?lifecycle=live` returns only the signed-in user's capturing or paused sessions.
+- **No provider keys on the phone:** Transcription, answers, and translation stay on the API.
+
 ## Deferred
 
-Transcription models, translation providers, retrieval strategy, session retention defaults, device pairing, billing, and brand/domain choices remain open.
+Transcription models, translation providers, retrieval strategy, session retention defaults, device pairing, billing, standalone mobile microphone capture, and brand/domain choices remain open.
