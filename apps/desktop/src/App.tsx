@@ -266,6 +266,7 @@ export function App() {
   const active = capturing || paused;
 
   const dark = colorScheme === "dark";
+  const fullyOpaque = opacity >= 100;
 
   return (
     <div className="overlay-shell">
@@ -273,7 +274,14 @@ export function App() {
         className="overlay-card"
         style={{
           opacity: opacity / 100,
-          background: dark ? "rgba(28, 28, 30, 0.88)" : "rgba(242, 242, 247, 0.9)",
+          background: fullyOpaque
+            ? dark
+              ? "rgb(28, 28, 30)"
+              : "rgb(242, 242, 247)"
+            : dark
+              ? "rgba(28, 28, 30, 0.88)"
+              : "rgba(242, 242, 247, 0.9)",
+          backdropFilter: fullyOpaque ? "none" : undefined,
           color: dark ? "#f5f5f7" : "#1c1c1e",
         }}
       >
