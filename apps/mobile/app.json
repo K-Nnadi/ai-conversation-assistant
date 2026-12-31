@@ -4,6 +4,21 @@
     "slug": "conversation-assistant",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic"
+    "userInterfaceStyle": "automatic",
+    "scheme": "conversation-assistant",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.conversationassistant.mobile",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.conversationassistant.mobile",
+      "permissions": []
+    },
+    "plugins": ["expo-secure-store"]
   }
 }

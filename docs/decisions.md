@@ -29,6 +29,13 @@ Working name: `conversation-assistant`. The product brand is still undecided.
 - **Stripe:** Checkout sessions and subscription lifecycle run on the API. Secret keys and price IDs come from environment variables. Missing keys fail closed.
 - **Webhooks:** Payment, refund, and cancellation events are processed idempotently by Stripe event ID.
 
+## Confirmed for Phase M1
+
+- **Mobile companion first:** The Expo app follows a desktop session over the authenticated WebSocket. It does not capture microphone audio.
+- **Development auth until Firebase exists:** If Firebase credentials are missing, mobile sign-in uses `POST /v1/auth/dev` and the UI says so.
+- **Active-session discovery:** `GET /v1/sessions?lifecycle=live` returns only the signed-in user's capturing or paused sessions.
+- **No provider keys on the phone:** Transcription, answers, and translation stay on the API.
+
 ## Deferred
 
-Transcription models, translation providers, retrieval strategy, session retention defaults, device pairing, Premium, RevenueCat, and brand/domain choices remain open.
+Transcription models, translation providers, retrieval strategy, session retention defaults, device pairing, Premium, RevenueCat, standalone mobile microphone capture, and brand/domain choices remain open.

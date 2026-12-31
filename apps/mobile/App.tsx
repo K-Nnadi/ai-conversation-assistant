@@ -1,37 +1,99 @@
 import { StatusBar } from "expo-status-bar";
-import { StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, View } from "react-native";
+import { SafeAreaView } from "react-native";
+import {
+  USER_KEY,
+  TOKEN_KEY,
+  type AuthUser,
+  type SessionSummary,
+} from "./src/api";
+import { deleteSecret, readJson, readSecret } from "./src/storage";
+import { HistoryScreen } from "./src/screens/HistoryScreen";
+import { HomeScreen } from "./src/screens/HomeScreen";
+import { LiveScreen } from "./src/screens/LiveScreen";
+import { PrepScreen } from "./src/screens/PrepScreen";
+import { SignInScreen } from "./src/screens/SignInScreen";
+import { colors, styles } from "./src/theme";
+
+type Route =
+  | { name: "boot" }
+  | { name: "signin" }
+  | { name: "home" }
+  | { name: "live"; session: SessionSummary }
+  | { name: "prep"; draftId?: string }
+  | { name: "history"; sessionId?: string };
 
 export default function App() {
+  const [route, setRoute] = useState<Route>({ name: "boot" });
+  const [user, setUser] = useState<AuthUser | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const stored = await readJson<AuthUser>(USER_KEY);
+      const token = await readSecret(TOKEN_KEY);
+      if (stored?.id && token) {
+        setUser(stored);
+        setRoute({ name: "home" });
+        return;
+      }
+      setRoute({ name: "signin" });
+    })();
+  }, []);
+
+  async function signOut() {
+    await deleteSecret(TOKEN_KEY);
+    await deleteSecret(USER_KEY);
+    setUser(null);
+    setRoute({ name: "signin" });
+  }
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Conversation Assistant</Text>
-      <Text style={styles.body}>
-        Mobile companion stub for the Phase 0 compatibility spike. Pairing and
-        live session views arrive in Phase 4.
-      </Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaView style={styles.screen}>
+      <StatusBar style="light" />
+      {route.name === "boot" ? (
+        <View style={[styles.screen, { alignItems: "center", justifyContent: "center" }]}>
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      ) : null}
+      {route.name === "signin" ? (
+        <SignInScreen
+          onSignedIn={(next) => {
+            setUser(next);
+            setRoute({ name: "home" });
+          }}
+        />
+      ) : null}
+      {route.name === "home" && user ? (
+        <HomeScreen
+          user={user}
+          onFollow={(session) => setRoute({ name: "live", session })}
+          onPrepare={(draftId) => setRoute({ name: "prep", draftId })}
+          onHistory={() => setRoute({ name: "history" })}
+          onSignOut={() => {
+            void signOut();
+          }}
+        />
+      ) : null}
+      {route.name === "live" ? (
+        <LiveScreen
+          session={route.session}
+          onBack={() => setRoute({ name: "home" })}
+          onReviewHistory={(sessionId) => setRoute({ name: "history", sessionId })}
+        />
+      ) : null}
+      {route.name === "prep" ? (
+        <PrepScreen
+          draftId={route.draftId}
+          onBack={() => setRoute({ name: "home" })}
+        />
+      ) : null}
+      {route.name === "history" ? (
+        <HistoryScreen
+          initialSessionId={route.sessionId}
+          onBack={() => setRoute({ name: "home" })}
+        />
+      ) : null}
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#0f1419",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
-  },
-  title: {
-    color: "#f4f7fb",
-    fontSize: 22,
-    fontWeight: "600",
-    marginBottom: 12,
-  },
-  body: {
-    color: "#c5d0dc",
-    fontSize: 15,
-    textAlign: "center",
-    lineHeight: 22,
-  },
-});

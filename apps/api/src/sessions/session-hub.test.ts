@@ -500,4 +500,30 @@ describe("session hub", () => {
     expect(drafts[0]?.status).toBe("idle");
     expect(hub.listDrafts("user_2")).toEqual([]);
   });
+
+  test("lists only the signed-in user's live sessions", async () => {
+    const hub = new SessionHub(null, () => new FakeProvider(), () => null);
+    const owned = await hub.createSession("user_1", "Dev", config);
+    const other = await hub.createSession("user_2", "Other", config);
+    const draft = await hub.createSession("user_1", "Dev", {
+      mode: "meeting",
+      history: "discard",
+    });
+    await hub.start(owned.id, "user_1");
+    await hub.start(other.id, "user_2");
+    await hub.pause(owned.id, "user_1");
+
+    const live = hub.listLiveSessions("user_1");
+    expect(live.map((session) => session.id)).toEqual([owned.id]);
+    expect(live[0]?.lifecycle).toBe("paused");
+    expect(hub.listLiveSessions("user_2").map((session) => session.id)).toEqual([
+      other.id,
+    ]);
+    expect(hub.listDrafts("user_1").map((session) => session.id)).toEqual([
+      draft.id,
+    ]);
+
+    await hub.end(owned.id, "user_1", false);
+    expect(hub.listLiveSessions("user_1")).toEqual([]);
+  });
 });

@@ -200,6 +200,16 @@ export class SessionHub {
       .map((session) => this.publicSession(session));
   }
 
+  listLiveSessions(userId: string): LiveSession[] {
+    return [...this.sessions.values()]
+      .filter(
+        (session) =>
+          session.userId === userId &&
+          (session.lifecycle === "active" || session.lifecycle === "paused"),
+      )
+      .map((session) => this.publicSession(session));
+  }
+
   async hydrateDrafts(): Promise<void> {
     if (!this.dataSource) {
       return;
