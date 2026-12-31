@@ -1,4 +1,12 @@
-import { Button, Checkbox, Select, Text, TextInput, Textarea } from "@mantine/core";
+import {
+  Button,
+  Checkbox,
+  FileButton,
+  Select,
+  Text,
+  TextInput,
+  Textarea,
+} from "@mantine/core";
 import { SESSION_MODE_LABELS, type SessionMode } from "@conversation-assistant/shared";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -514,24 +522,31 @@ export function PreparePanel({
               {dragOver ? (
                 <div className="drop-overlay">Drop to attach</div>
               ) : null}
-              <Text size="sm" mb="xs">
-                Drop a PDF, Word, Markdown, or text file here, or choose a file.
+              <Text size="sm" fw={600}>
+                Drop a file here
               </Text>
-              <label className="file-picker-label" htmlFor="prep-file-input">
-                Choose file
-              </label>
-              <input
-                id="prep-file-input"
-                type="file"
+              <Text size="xs" c="dimmed" mt={6}>
+                PDF, Word, Markdown, or text
+              </Text>
+              <FileButton
                 accept={ATTACHMENT_ACCEPT}
                 disabled={disabled || busy}
-                aria-label="Choose file, PDF, Word, Markdown, or text"
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  void onFile(file);
+                onChange={(file) => {
+                  void onFile(file ?? undefined);
                 }}
-              />
+              >
+                {(props) => (
+                  <Button
+                    {...props}
+                    mt="md"
+                    radius="xl"
+                    variant="light"
+                    disabled={disabled || busy}
+                  >
+                    Choose file
+                  </Button>
+                )}
+              </FileButton>
             </div>
             {error ? (
               <Text size="sm" c="red" mt="xs" role="alert">
