@@ -10,6 +10,8 @@
     "typecheck": "bun run --filter '*' typecheck",
     "dev:desktop": "bun run --filter @conversation-assistant/desktop tauri -- dev",
     "build:desktop": "bun run --filter @conversation-assistant/desktop tauri -- build",
+    "dev:api": "bun run --filter @conversation-assistant/api start",
+    "migrate": "bun run --filter @conversation-assistant/api migrate",
     "spike:api": "bun run --filter @conversation-assistant/api start",
     "spike:api:db": "bun run --filter @conversation-assistant/api spike:db"
   },

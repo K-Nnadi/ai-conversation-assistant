@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "typescript": "^5.8.2"
+  },
+  "dependencies": {
+    "@conversation-assistant/shared": "workspace:*"
   }
 }

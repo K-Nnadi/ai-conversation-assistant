@@ -17,7 +17,16 @@ export interface CaptureSnapshot {
   peak: number;
   framesCaptured: number;
   overruns: number;
+  pcmOverruns: number;
+  sampleRate: number;
   error: string | null;
+}
+
+export interface PcmChunk {
+  sampleRate: number;
+  channels: number;
+  encoding: string;
+  pcmBase64: string;
 }
 
 export function listOutputDevices(): Promise<OutputDevice[]> {
@@ -42,6 +51,10 @@ export function stopCapture(): Promise<CaptureSnapshot> {
 
 export function getCaptureSnapshot(): Promise<CaptureSnapshot> {
   return invoke("get_capture_snapshot");
+}
+
+export function drainPcmFrames(): Promise<PcmChunk[]> {
+  return invoke("drain_pcm_frames");
 }
 
 export function onCaptureUpdate(

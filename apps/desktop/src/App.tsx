@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Group,
+  ScrollArea,
   Select,
   Slider,
   Stack,
@@ -11,8 +12,9 @@ import {
   useMantineColorScheme,
 } from "@mantine/core";
 import { clampMeter } from "@conversation-assistant/shared";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  drainPcmFrames,
   getCaptureSnapshot,
   listOutputDevices,
   onCaptureUpdate,
@@ -23,6 +25,13 @@ import {
   type CaptureSnapshot,
   type OutputDevice,
 } from "./capture";
+import { SessionClient } from "./session-client";
+import {
+  applySessionEvent,
+  emptyTranscriptState,
+  resetTranscriptState,
+  type TranscriptViewState,
+} from "./transcript";
 
 const idleSnapshot: CaptureSnapshot = {
   status: "idle",
@@ -32,6 +41,8 @@ const idleSnapshot: CaptureSnapshot = {
   peak: 0,
   framesCaptured: 0,
   overruns: 0,
+  pcmOverruns: 0,
+  sampleRate: 16000,
   error: null,
 };
 
@@ -56,6 +67,12 @@ export function App() {
   const [snapshot, setSnapshot] = useState<CaptureSnapshot>(idleSnapshot);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [saveHistory, setSaveHistory] = useState(false);
+  const [transcript, setTranscript] = useState<TranscriptViewState>(emptyTranscriptState);
+  const [linkStatus, setLinkStatus] = useState("offline");
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const clientRef = useRef<SessionClient | null>(null);
+  const pumpRef = useRef<number | null>(null);
 
   async function refreshDevices() {
     const listed = await listOutputDevices();
@@ -85,6 +102,8 @@ export function App() {
     })();
     return () => {
       unlisten?.();
+      stopPump();
+      void clientRef.current?.end(false);
     };
   }, []);
 
@@ -93,19 +112,89 @@ export function App() {
     [snapshot.peak],
   );
 
-  async function run(action: () => Promise<CaptureSnapshot>) {
+  function stopPump() {
+    if (pumpRef.current !== null) {
+      window.clearInterval(pumpRef.current);
+      pumpRef.current = null;
+    }
+  }
+
+  function startPump() {
+    stopPump();
+    pumpRef.current = window.setInterval(() => {
+      void (async () => {
+        const frames = await drainPcmFrames();
+        for (const frame of frames) {
+          clientRef.current?.sendPcm(frame.pcmBase64);
+        }
+      })();
+    }, 80);
+  }
+
+  async function run(action: () => Promise<void>) {
     setBusy(true);
+    setSessionError(null);
     try {
-      setSnapshot(await action());
+      await action();
     } catch (error) {
-      setSnapshot((current) => ({
-        ...current,
-        status: "error",
-        error: error instanceof Error ? error.message : String(error),
-      }));
+      setSessionError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleStart() {
+    await run(async () => {
+      setTranscript(resetTranscriptState());
+      setSessionError(null);
+      const client = new SessionClient(
+        (event) => {
+          setTranscript((current) => applySessionEvent(current, event));
+        },
+        setLinkStatus,
+      );
+      clientRef.current = client;
+      await client.createAndStart({
+        mode: "technical_qa",
+        history: saveHistory ? "save" : "discard",
+        sourceLanguage: "auto",
+        readingLanguage: "en",
+        answerLanguage: "en",
+        translationMode: "off",
+        knowledgeSourceIds: [],
+        captureConsent: {
+          systemAudio: true,
+          microphone: false,
+          acknowledgedAt: new Date().toISOString(),
+        },
+      });
+      setSnapshot(await startCapture(deviceId ?? undefined));
+      startPump();
+    });
+  }
+
+  async function handlePauseOrResume() {
+    await run(async () => {
+      if (snapshot.status === "paused") {
+        await clientRef.current?.resume();
+        setSnapshot(await resumeCapture());
+        startPump();
+      } else {
+        stopPump();
+        setSnapshot(await pauseCapture());
+        await clientRef.current?.pause();
+      }
+    });
+  }
+
+  async function handleStop() {
+    await run(async () => {
+      stopPump();
+      setSnapshot(await stopCapture());
+      await clientRef.current?.end(saveHistory);
+      clientRef.current = null;
+      setLinkStatus("offline");
+    });
   }
 
   const capturing = snapshot.status === "capturing";
@@ -145,10 +234,10 @@ export function App() {
           </Badge>
         </Group>
 
-        <Stack gap="sm" px="md" pb="md" style={{ flex: 1 }}>
+        <Stack gap="sm" px="md" pb="md" style={{ flex: 1, minHeight: 0 }}>
           <Text size="sm">
             Capture starts only after you confirm permission and press Start.
-            Audio stays on this device and is not written to disk.
+            Audio is streamed for live transcription and is not written to disk.
           </Text>
 
           <Select
@@ -170,16 +259,6 @@ export function App() {
               void refreshDevices();
             }}
           />
-          <Button
-            variant="subtle"
-            size="compact-xs"
-            onClick={() => {
-              void refreshDevices();
-            }}
-            disabled={active}
-          >
-            Refresh devices
-          </Button>
           {devices.length === 0 ? (
             <Text size="sm" c="orange">
               No output device is available. Windows needs a playback endpoint
@@ -197,6 +276,37 @@ export function App() {
             <div className="meter-track">
               <div className="meter-fill" style={{ width: meterWidth }} />
             </div>
+          </div>
+
+          <div className="transcript-panel">
+            <Group justify="space-between" mb={6}>
+              <Text size="sm">Live transcript</Text>
+              <Text size="xs" c="dimmed">
+                {linkStatus}
+                {transcript.usageAudioMs
+                  ? ` · ${(transcript.usageAudioMs / 1000).toFixed(1)}s`
+                  : ""}
+              </Text>
+            </Group>
+            <ScrollArea className="transcript-scroll" type="auto">
+              {transcript.lines.length === 0 && !transcript.partial ? (
+                <Text size="sm" c="dimmed">
+                  {capturing
+                    ? "Listening for speech…"
+                    : "Start a session to see partial and final transcript lines."}
+                </Text>
+              ) : null}
+              {transcript.lines.map((line) => (
+                <Text key={line.segmentId} size="sm" className="transcript-final">
+                  {line.text}
+                </Text>
+              ))}
+              {transcript.partial ? (
+                <Text size="sm" c="dimmed" fs="italic" className="transcript-partial">
+                  {transcript.partial.text}
+                </Text>
+              ) : null}
+            </ScrollArea>
           </div>
 
           <div>
@@ -218,7 +328,12 @@ export function App() {
             onChange={(event) => setConsent(event.currentTarget.checked)}
             disabled={active}
           />
-
+          <Switch
+            label="Save transcript history for this session"
+            checked={saveHistory}
+            onChange={(event) => setSaveHistory(event.currentTarget.checked)}
+            disabled={active}
+          />
           <Switch
             label="Dark theme"
             checked={colorScheme === "dark"}
@@ -229,21 +344,27 @@ export function App() {
 
           <Group grow>
             <Button
-              onClick={() => run(() => startCapture(deviceId ?? undefined))}
+              onClick={() => {
+                void handleStart();
+              }}
               disabled={!consent || busy || capturing || paused || devices.length === 0}
             >
               Start
             </Button>
             <Button
               variant="light"
-              onClick={() => run(paused ? resumeCapture : pauseCapture)}
+              onClick={() => {
+                void handlePauseOrResume();
+              }}
               disabled={busy || (!capturing && !paused)}
             >
               {paused ? "Resume" : "Pause"}
             </Button>
             <Button
               color="red"
-              onClick={() => run(stopCapture)}
+              onClick={() => {
+                void handleStop();
+              }}
               disabled={busy || snapshot.status === "idle"}
             >
               Stop
@@ -252,11 +373,22 @@ export function App() {
 
           <Text size="xs" c="dimmed">
             Frames {snapshot.framesCaptured} · queue overruns {snapshot.overruns}
+            {snapshot.pcmOverruns ? ` · pcm drops ${snapshot.pcmOverruns}` : ""}
             {snapshot.deviceName ? ` · ${snapshot.deviceName}` : ""}
           </Text>
           {snapshot.error ? (
             <Text size="sm" c="red">
               {snapshot.error}
+            </Text>
+          ) : null}
+          {sessionError ? (
+            <Text size="sm" c="red">
+              {sessionError}
+            </Text>
+          ) : null}
+          {transcript.error ? (
+            <Text size="sm" c="red">
+              {transcript.error}
             </Text>
           ) : null}
         </Stack>

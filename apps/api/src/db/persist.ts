@@ -1,0 +1,123 @@
+import { randomUUID } from "node:crypto";
+import type { DataSource } from "typeorm";
+import type { SessionEventEnvelope } from "@conversation-assistant/realtime-protocol";
+import type { SessionConfig, SessionStatus } from "@conversation-assistant/shared";
+
+export async function persistUser(
+  dataSource: DataSource,
+  userId: string,
+  displayName: string,
+): Promise<void> {
+  await dataSource.query(
+    `INSERT INTO users (id, display_name)
+     VALUES ($1, $2)
+     ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+    [userId, displayName],
+  );
+}
+
+export async function persistSession(
+  dataSource: DataSource,
+  session: {
+    id: string;
+    userId: string;
+    status: SessionStatus;
+    config: SessionConfig;
+    startedAt: Date | null;
+    endedAt: Date | null;
+  },
+  retainHistory: boolean,
+): Promise<void> {
+  await dataSource.query(
+    `INSERT INTO sessions (
+        id, user_id, status, mode, history, source_language, capture_consent,
+        retain_history, started_at, ended_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      ON CONFLICT (id) DO UPDATE SET
+        status = EXCLUDED.status,
+        retain_history = EXCLUDED.retain_history,
+        started_at = COALESCE(sessions.started_at, EXCLUDED.started_at),
+        ended_at = EXCLUDED.ended_at`,
+    [
+      session.id,
+      session.userId,
+      session.status,
+      session.config.mode,
+      session.config.history,
+      session.config.sourceLanguage,
+      session.config.captureConsent,
+      retainHistory,
+      session.startedAt,
+      session.endedAt,
+    ],
+  );
+}
+
+export async function persistEvent(
+  dataSource: DataSource,
+  event: SessionEventEnvelope,
+): Promise<void> {
+  await dataSource.query(
+    `INSERT INTO session_events (
+        id, session_id, event_id, sequence, name, payload, server_timestamp
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT (event_id) DO NOTHING`,
+    [
+      event.eventId,
+      event.sessionId,
+      event.eventId,
+      event.sequence,
+      event.payload.type,
+      JSON.stringify(event.payload),
+      event.serverTimestamp,
+    ],
+  );
+
+  if (event.payload.type === "transcript.final") {
+    await dataSource.query(
+      `INSERT INTO transcript_segments (
+          id, session_id, segment_id, text, language, started_at_ms, ended_at_ms, is_final
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,true)`,
+      [
+        randomUUID(),
+        event.sessionId,
+        event.payload.segmentId,
+        event.payload.text,
+        event.payload.language ?? null,
+        Math.round(event.payload.startedAtMs),
+        event.payload.endedAtMs === undefined
+          ? null
+          : Math.round(event.payload.endedAtMs),
+      ],
+    );
+  }
+}
+
+export async function persistUsage(
+  dataSource: DataSource,
+  sessionId: string,
+  audioMs: number,
+  transcriptionUnits: number,
+): Promise<void> {
+  await dataSource.query(
+    `INSERT INTO usage_records (id, session_id, audio_ms, transcription_units, updated_at)
+     VALUES ($1,$2,$3,$4,NOW())
+     ON CONFLICT (session_id) DO UPDATE SET
+       audio_ms = EXCLUDED.audio_ms,
+       transcription_units = EXCLUDED.transcription_units,
+       updated_at = NOW()`,
+    [sessionId, sessionId, audioMs, transcriptionUnits],
+  );
+}
+
+export async function discardHistory(
+  dataSource: DataSource,
+  sessionId: string,
+): Promise<void> {
+  await dataSource.query("DELETE FROM transcript_segments WHERE session_id = $1", [
+    sessionId,
+  ]);
+  await dataSource.query("DELETE FROM session_events WHERE session_id = $1", [
+    sessionId,
+  ]);
+}

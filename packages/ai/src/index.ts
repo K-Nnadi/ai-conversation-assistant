@@ -1,10 +1,24 @@
 /**
- * Provider interfaces reserved for Phase 2+.
+ * Provider interfaces for transcription and later AI stages.
  * Desktop clients never hold provider credentials.
  */
-export interface TranscriptionProvider {
-  readonly name: string;
-}
+export type {
+  TranscriptChunk,
+  TranscriptionProvider,
+  TranscriptionSession,
+  TranscriptionStartOptions,
+} from "./types";
+export { TranscriptionUnavailableError } from "./types";
+export { DeepgramTranscriptionProvider } from "./deepgram";
+export { OpenAiTranscriptionProvider } from "./openai";
+export { WindowsSpeechTranscriptionProvider } from "./windows-speech";
+export { selectTranscriptionProvider, type ProviderEnv } from "./select-provider";
+export {
+  decodeBase64Pcm,
+  encodeBase64Pcm,
+  pcm16leRms,
+  resamplePcm16le,
+} from "./pcm";
 
 export interface TranslationProvider {
   readonly name: string;

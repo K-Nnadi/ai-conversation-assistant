@@ -1,0 +1,121 @@
+import "reflect-metadata";
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  PrimaryColumn,
+} from "typeorm";
+
+@Entity({ name: "users" })
+export class UserEntity {
+  @PrimaryColumn("text")
+  id!: string;
+
+  @Column({ name: "display_name", type: "text" })
+  displayName!: string;
+
+  @CreateDateColumn({ name: "created_at", type: "timestamptz" })
+  createdAt!: Date;
+}
+
+@Entity({ name: "sessions" })
+export class SessionEntity {
+  @PrimaryColumn("text")
+  id!: string;
+
+  @Column({ name: "user_id", type: "text" })
+  userId!: string;
+
+  @Column({ type: "text" })
+  status!: string;
+
+  @Column({ type: "text" })
+  mode!: string;
+
+  @Column({ type: "text" })
+  history!: string;
+
+  @Column({ name: "source_language", type: "text" })
+  sourceLanguage!: string;
+
+  @Column({ name: "capture_consent", type: "jsonb" })
+  captureConsent!: Record<string, unknown>;
+
+  @Column({ name: "retain_history", type: "boolean" })
+  retainHistory!: boolean;
+
+  @CreateDateColumn({ name: "created_at", type: "timestamptz" })
+  createdAt!: Date;
+
+  @Column({ name: "started_at", type: "timestamptz", nullable: true })
+  startedAt!: Date | null;
+
+  @Column({ name: "ended_at", type: "timestamptz", nullable: true })
+  endedAt!: Date | null;
+}
+
+@Entity({ name: "session_events" })
+export class SessionEventEntity {
+  @PrimaryColumn("text")
+  id!: string;
+
+  @Column({ name: "session_id", type: "text" })
+  sessionId!: string;
+
+  @Column({ name: "event_id", type: "text" })
+  eventId!: string;
+
+  @Column({ type: "int" })
+  sequence!: number;
+
+  @Column({ type: "text" })
+  name!: string;
+
+  @Column({ type: "jsonb" })
+  payload!: Record<string, unknown>;
+
+  @Column({ name: "server_timestamp", type: "timestamptz" })
+  serverTimestamp!: Date;
+}
+
+@Entity({ name: "transcript_segments" })
+export class TranscriptSegmentEntity {
+  @PrimaryColumn("text")
+  id!: string;
+
+  @Column({ name: "session_id", type: "text" })
+  sessionId!: string;
+
+  @Column({ name: "segment_id", type: "text" })
+  segmentId!: string;
+
+  @Column({ type: "text" })
+  text!: string;
+
+  @Column({ type: "text", nullable: true })
+  language!: string | null;
+
+  @Column({ name: "started_at_ms", type: "int" })
+  startedAtMs!: number;
+
+  @Column({ name: "ended_at_ms", type: "int", nullable: true })
+  endedAtMs!: number | null;
+
+  @Column({ name: "is_final", type: "boolean" })
+  isFinal!: boolean;
+}
+
+@Entity({ name: "usage_records" })
+export class UsageRecordEntity {
+  @PrimaryColumn("text")
+  id!: string;
+
+  @Column({ name: "session_id", type: "text" })
+  sessionId!: string;
+
+  @Column({ name: "audio_ms", type: "int" })
+  audioMs!: number;
+
+  @Column({ name: "transcription_units", type: "int" })
+  transcriptionUnits!: number;
+}

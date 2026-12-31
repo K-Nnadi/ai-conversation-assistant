@@ -1,6 +1,8 @@
 use crate::level::{compute_level, mix_to_mono, LevelReading};
 use crate::queue::BoundedQueue;
+use crate::resample::{f32_to_i16_pcm, resample_linear, TARGET_SAMPLE_RATE};
 use crate::state::{transition, CaptureStatus};
+use base64::Engine;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, Stream, StreamConfig};
 use parking_lot::Mutex;
@@ -11,6 +13,8 @@ use std::thread;
 use std::time::Duration;
 
 const QUEUE_CAPACITY: usize = 32;
+const PCM_QUEUE_CAPACITY: usize = 40;
+const PCM_FRAME_BYTES: usize = 3_200;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,7 +34,18 @@ pub struct CaptureSnapshot {
     pub peak: f32,
     pub frames_captured: u64,
     pub overruns: u64,
+    pub pcm_overruns: u64,
+    pub sample_rate: u32,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcmChunk {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub encoding: String,
+    pub pcm_base64: String,
 }
 
 struct SharedCapture {
@@ -41,6 +56,9 @@ struct SharedCapture {
     frames_captured: u64,
     error: Option<String>,
     queue: BoundedQueue<LevelReading>,
+    pcm_queue: BoundedQueue<Vec<u8>>,
+    pcm_pending: Vec<u8>,
+    source_sample_rate: u32,
 }
 
 pub struct CaptureEngine {
@@ -60,6 +78,9 @@ impl CaptureEngine {
                 frames_captured: 0,
                 error: None,
                 queue: BoundedQueue::new(QUEUE_CAPACITY),
+                pcm_queue: BoundedQueue::new(PCM_QUEUE_CAPACITY),
+                pcm_pending: Vec::new(),
+                source_sample_rate: TARGET_SAMPLE_RATE,
             })),
             stream: Mutex::new(None),
             overruns: Arc::new(AtomicU64::new(0)),
@@ -107,8 +128,24 @@ impl CaptureEngine {
             peak: shared.level.peak,
             frames_captured: shared.frames_captured,
             overruns: self.overruns.load(Ordering::Relaxed) + shared.queue.dropped(),
+            pcm_overruns: shared.pcm_queue.dropped(),
+            sample_rate: TARGET_SAMPLE_RATE,
             error: shared.error.clone(),
         }
+    }
+
+    pub fn drain_pcm_frames(&self) -> Vec<PcmChunk> {
+        let mut shared = self.shared.lock();
+        let mut frames = Vec::new();
+        while let Some(pcm) = shared.pcm_queue.pop() {
+            frames.push(PcmChunk {
+                sample_rate: TARGET_SAMPLE_RATE,
+                channels: 1,
+                encoding: "pcm_s16le".to_string(),
+                pcm_base64: base64::engine::general_purpose::STANDARD.encode(pcm),
+            });
+        }
+        frames
     }
 
     pub fn start(&self, device_id: Option<String>) -> Result<CaptureSnapshot, String> {
@@ -146,6 +183,7 @@ impl CaptureEngine {
         })?;
         let sample_format = supported.sample_format();
         let channels = supported.channels() as usize;
+        let source_sample_rate = supported.sample_rate().0;
         let config: StreamConfig = supported.into();
 
         let shared = Arc::clone(&self.shared);
@@ -157,6 +195,7 @@ impl CaptureEngine {
                 &device,
                 &config,
                 channels,
+                source_sample_rate,
                 shared,
                 overruns,
                 error_shared,
@@ -165,6 +204,7 @@ impl CaptureEngine {
                 &device,
                 &config,
                 channels,
+                source_sample_rate,
                 shared,
                 overruns,
                 error_shared,
@@ -173,6 +213,7 @@ impl CaptureEngine {
                 &device,
                 &config,
                 channels,
+                source_sample_rate,
                 shared,
                 overruns,
                 error_shared,
@@ -191,6 +232,9 @@ impl CaptureEngine {
             shared.device_name = Some(device_name);
             shared.error = None;
             shared.level = LevelReading { rms: 0.0, peak: 0.0 };
+            shared.source_sample_rate = source_sample_rate;
+            shared.pcm_pending.clear();
+            shared.pcm_queue = BoundedQueue::new(PCM_QUEUE_CAPACITY);
         }
         *self.stream.lock() = Some(stream);
         Ok(self.snapshot())
@@ -210,6 +254,8 @@ impl CaptureEngine {
         shared.status = CaptureStatus::Paused;
         shared.level = LevelReading { rms: 0.0, peak: 0.0 };
         shared.queue = BoundedQueue::new(QUEUE_CAPACITY);
+        shared.pcm_pending.clear();
+        shared.pcm_queue = BoundedQueue::new(PCM_QUEUE_CAPACITY);
         drop(shared);
         Ok(self.snapshot())
     }
@@ -249,6 +295,8 @@ impl CaptureEngine {
         shared.frames_captured = 0;
         shared.error = None;
         shared.queue = BoundedQueue::new(QUEUE_CAPACITY);
+        shared.pcm_pending.clear();
+        shared.pcm_queue = BoundedQueue::new(PCM_QUEUE_CAPACITY);
         drop(shared);
         self.overruns.store(0, Ordering::Relaxed);
         Ok(self.snapshot())
@@ -292,6 +340,7 @@ fn build_loopback_stream<T>(
     device: &cpal::Device,
     config: &StreamConfig,
     channels: usize,
+    source_sample_rate: u32,
     shared: Arc<Mutex<SharedCapture>>,
     overruns: Arc<AtomicU64>,
     error_shared: Arc<Mutex<SharedCapture>>,
@@ -310,6 +359,8 @@ where
                 }
                 let mono = mix_to_mono(&mono_source, channels);
                 let level = compute_level(&mono);
+                let resampled = resample_linear(&mono, source_sample_rate, TARGET_SAMPLE_RATE);
+                let pcm = f32_to_i16_pcm(&resampled);
                 let mut state = shared.lock();
                 if state.status != CaptureStatus::Capturing {
                     return;
@@ -319,6 +370,11 @@ where
                 state.queue.push(level);
                 if state.queue.dropped() > before {
                     overruns.fetch_add(1, Ordering::Relaxed);
+                }
+                state.pcm_pending.extend_from_slice(&pcm);
+                while state.pcm_pending.len() >= PCM_FRAME_BYTES {
+                    let frame: Vec<u8> = state.pcm_pending.drain(..PCM_FRAME_BYTES).collect();
+                    state.pcm_queue.push(frame);
                 }
             },
             move |error| {

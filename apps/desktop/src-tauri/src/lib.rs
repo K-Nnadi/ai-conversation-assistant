@@ -1,9 +1,10 @@
 mod capture;
 mod level;
 mod queue;
+mod resample;
 mod state;
 
-use capture::{CaptureEngine, CaptureSnapshot, OutputDevice};
+use capture::{CaptureEngine, CaptureSnapshot, OutputDevice, PcmChunk};
 use std::sync::Arc;
 use tauri::State;
 
@@ -40,6 +41,11 @@ fn get_capture_snapshot(engine: State<Arc<CaptureEngine>>) -> CaptureSnapshot {
     engine.snapshot()
 }
 
+#[tauri::command]
+fn drain_pcm_frames(engine: State<Arc<CaptureEngine>>) -> Vec<PcmChunk> {
+    engine.drain_pcm_frames()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let engine = Arc::new(CaptureEngine::new());
@@ -57,7 +63,8 @@ pub fn run() {
             pause_capture,
             resume_capture,
             stop_capture,
-            get_capture_snapshot
+            get_capture_snapshot,
+            drain_pcm_frames
         ])
         .run(tauri::generate_context!())
         .expect("error while running Conversation Assistant");

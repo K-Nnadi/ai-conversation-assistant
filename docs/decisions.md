@@ -9,6 +9,14 @@ Working name: `conversation-assistant`. The product brand is still undecided.
 - **Capture:** First-party Windows WASAPI shared-mode loopback through `cpal`. Opening an input stream on a render device enables `AUDCLNT_STREAMFLAGS_LOOPBACK`.
 - **Windows first:** macOS capture is deferred until the Windows pipeline is reliable.
 - **Audio stays local in this slice:** The overlay meters capture only. There is no backend stream and raw PCM is not written to disk.
+
+## Confirmed for Phase 2
+
+- **Development auth:** Local HMAC tokens from `POST /v1/auth/dev`. Firebase remains deferred.
+- **Realtime:** Authenticated WebSocket at `/v1/realtime` for PCM uplink and ordered session events, with resume from the last acknowledged sequence.
+- **Transcription providers:** Deepgram when `DEEPGRAM_API_KEY` is set, otherwise OpenAI when `OPENAI_API_KEY` is set, otherwise Windows speech recognition on Windows. Keys stay on the API.
+- **History:** Durable transcript events and segments are stored only when the session history preference is `save`. Raw audio is never retained.
+- **Usage:** Audio milliseconds and transcription units are metered per session.
 - **Explicit session start:** Capture never begins on launch. The user must confirm permission and press Start.
 - **No Redis:** Distributed coordination is deferred until a single realtime instance is insufficient.
 - **Secrets:** Provider keys and entitlements stay off the desktop client.

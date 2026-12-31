@@ -12,3 +12,14 @@ export {
   type SessionEventName,
   type SessionEventPayload,
 } from "./events";
+export {
+  AUDIO_UPLINK_QUEUE_LIMIT,
+  ackMessageSchema,
+  audioUplinkSchema,
+  clientRealtimeMessageSchema,
+  resumeMessageSchema,
+  type AckMessage,
+  type AudioUplink,
+  type ClientRealtimeMessage,
+  type ResumeMessage,
+} from "./client";

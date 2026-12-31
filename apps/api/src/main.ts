@@ -5,16 +5,33 @@ import {
   type NestFastifyApplication,
 } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
-
-const port = Number(process.env.PORT ?? 3001);
+import { loadConfig } from "./config";
+import { createDataSource } from "./db/data-source";
+import { migrate } from "./db/migrate";
+import { attachRealtime } from "./realtime/attach-realtime";
+import { SessionHub } from "./sessions/session-hub";
 
 async function bootstrap() {
+  const config = loadConfig();
+  await migrate(config.databaseUrl);
+  const dataSource = createDataSource(config.databaseUrl);
+  await dataSource.initialize();
+  const sessions = new SessionHub(dataSource);
+
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule,
+    AppModule.register(sessions),
     new FastifyAdapter(),
   );
-  await app.listen(port, "127.0.0.1");
-  console.log(`API compatibility spike listening on http://127.0.0.1:${port}`);
+  app.enableCors({
+    origin: config.corsOrigins,
+    credentials: true,
+  });
+
+  await app.listen(config.port, config.host);
+  attachRealtime(app.getHttpServer(), sessions);
+  console.log(
+    `API listening on http://${config.host}:${config.port} (development auth)`,
+  );
 }
 
 void bootstrap();
