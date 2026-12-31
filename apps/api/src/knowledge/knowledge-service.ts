@@ -1,0 +1,420 @@
+import { randomUUID } from "node:crypto";
+import {
+  MAX_KNOWLEDGE_SOURCES,
+  decodeBase64Bytes,
+  knowledgeUploadSchema,
+  knowledgeUrlSchema,
+  validateUpload,
+} from "@conversation-assistant/shared";
+import { persistUser } from "../db/persist";
+import type { DataSource } from "typeorm";
+import { chunkText, retrieveRelevantChunks } from "./chunk";
+import { ExtractError, extractUploadText } from "./extract";
+import {
+  checksumText,
+  type KnowledgeStore,
+} from "./knowledge-store";
+import {
+  toPublicSource,
+  type KnowledgeHit,
+  type PublicKnowledgeSource,
+} from "./types";
+import { UrlFetchError, fetchReferenceUrl } from "./url-fetch";
+
+export class KnowledgeService {
+  constructor(
+    private readonly store: KnowledgeStore,
+    private readonly dataSource: DataSource | null = null,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async list(userId: string): Promise<PublicKnowledgeSource[]> {
+    return (await this.store.list(userId)).map(toPublicSource);
+  }
+
+  async upload(
+    userId: string,
+    displayName: string,
+    raw: unknown,
+  ): Promise<PublicKnowledgeSource> {
+    await this.ensureUser(userId, displayName);
+    const input = knowledgeUploadSchema.parse(raw);
+    await this.assertCapacity(userId);
+    const bytes = decodeBase64Bytes(input.contentBase64);
+    const validation = validateUpload({
+      filename: input.filename,
+      mimeType: input.mimeType,
+      bytes,
+    });
+    if (!validation.ok) {
+      throw new Error(validation.message);
+    }
+
+    const now = new Date().toISOString();
+    const source = {
+      id: randomUUID(),
+      userId,
+      kind: "file" as const,
+      title: input.filename,
+      originalFilename: input.filename,
+      mimeType: validation.mimeType,
+      byteSize: validation.byteSize,
+      sourceUrl: null,
+      status: "pending" as const,
+      errorMessage: null,
+      contentBytes: bytes,
+      extractedText: null,
+      fetchedAt: null,
+      version: 0,
+      checksum: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.store.save(source);
+    return toPublicSource(source);
+  }
+
+  async addUrl(
+    userId: string,
+    displayName: string,
+    raw: unknown,
+  ): Promise<PublicKnowledgeSource> {
+    await this.ensureUser(userId, displayName);
+    const input = knowledgeUrlSchema.parse(raw);
+    await this.assertCapacity(userId);
+    const now = new Date().toISOString();
+    const source = {
+      id: randomUUID(),
+      userId,
+      kind: "url" as const,
+      title: input.title?.trim() || input.url,
+      originalFilename: null,
+      mimeType: null,
+      byteSize: null,
+      sourceUrl: input.url,
+      status: "pending" as const,
+      errorMessage: null,
+      contentBytes: null,
+      extractedText: null,
+      fetchedAt: null,
+      version: 0,
+      checksum: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.store.save(source);
+    return toPublicSource(source);
+  }
+
+  async index(userId: string, id: string): Promise<PublicKnowledgeSource> {
+    const source = await this.requireOwned(userId, id);
+    source.status = "processing";
+    source.errorMessage = null;
+    source.updatedAt = new Date().toISOString();
+    await this.store.save(source);
+
+    try {
+      const extracted = await this.extract(source);
+      const chunks = chunkText(extracted);
+      if (chunks.length === 0) {
+        throw new Error("No extractable text was found.");
+      }
+      const checksum = checksumText(extracted);
+      const nextVersion = source.version + 1;
+      source.extractedText = extracted;
+      source.status = "ready";
+      source.errorMessage = null;
+      source.version = nextVersion;
+      source.checksum = checksum;
+      source.updatedAt = new Date().toISOString();
+      await this.store.replaceChunks(source.id, chunks);
+      await this.store.saveVersion({
+        id: randomUUID(),
+        sourceId: source.id,
+        version: nextVersion,
+        checksum,
+        extractedText: extracted,
+        fetchedAt: source.fetchedAt,
+        sourceUrl: source.sourceUrl,
+        title: source.title,
+        createdAt: source.updatedAt,
+      });
+      await this.store.save(source);
+      return toPublicSource(source);
+    } catch (error) {
+      source.status = "failed";
+      source.extractedText = null;
+      source.errorMessage =
+        error instanceof Error ? error.message : "Indexing failed.";
+      source.updatedAt = new Date().toISOString();
+      await this.store.replaceChunks(source.id, []);
+      await this.store.save(source);
+      throw new Error(source.errorMessage);
+    }
+  }
+
+  async indexMany(
+    userId: string,
+    ids: string[],
+  ): Promise<PublicKnowledgeSource[]> {
+    const results: PublicKnowledgeSource[] = [];
+    for (const id of ids) {
+      try {
+        results.push(await this.index(userId, id));
+      } catch {
+        const source = await this.store.get(userId, id);
+        if (source) {
+          results.push(toPublicSource(source));
+        }
+      }
+    }
+    return results;
+  }
+
+  async remove(userId: string, id: string): Promise<void> {
+    const deleted = await this.store.delete(userId, id);
+    if (!deleted) {
+      throw new Error("Knowledge source not found");
+    }
+  }
+
+  async assertReady(
+    userId: string,
+    sourceIds: string[],
+    proceedWithoutFailed = false,
+  ): Promise<void> {
+    for (const id of sourceIds) {
+      const source = await this.store.get(userId, id);
+      if (!source) {
+        throw new Error("A selected knowledge source was not found.");
+      }
+      if (source.status === "ready") {
+        continue;
+      }
+      if (proceedWithoutFailed && source.status === "failed") {
+        continue;
+      }
+      if (source.status === "failed") {
+        throw new Error(
+          `${source.title} failed to index. Retry, remove it, or proceed without failed sources.`,
+        );
+      }
+      throw new Error(
+        "Process and index selected materials before starting the session.",
+      );
+    }
+  }
+
+  async retrieve(
+    userId: string,
+    sourceIds: string[],
+    query: string,
+  ): Promise<string[]> {
+    const hits = await this.retrieveHits(userId, sourceIds, query);
+    return hits.map((hit) => hit.excerpt);
+  }
+
+  async retrieveHits(
+    userId: string,
+    sourceIds: string[],
+    query: string,
+  ): Promise<KnowledgeHit[]> {
+    if (sourceIds.length === 0) {
+      return [];
+    }
+    const chunks = await this.store.listChunks(userId, sourceIds);
+    const selected = retrieveRelevantChunks(
+      chunks.map((chunk) => chunk.text),
+      query,
+    );
+    const hits: KnowledgeHit[] = [];
+    for (const excerpt of selected) {
+      const chunk = chunks.find((entry) => entry.text === excerpt);
+      if (!chunk) {
+        continue;
+      }
+      hits.push({
+        sourceId: chunk.sourceId,
+        title: chunk.title,
+        url: chunk.sourceUrl,
+        excerpt: chunk.text,
+      });
+    }
+    return hits;
+  }
+
+  async freezeVersions(
+    userId: string,
+    sessionId: string,
+    sourceIds: string[],
+  ): Promise<void> {
+    if (!this.dataSource) {
+      return;
+    }
+    for (const sourceId of sourceIds) {
+      const source = await this.store.get(userId, sourceId);
+      if (!source || source.status !== "ready") {
+        continue;
+      }
+      const version = await this.store.latestVersion(sourceId);
+      await this.dataSource.query(
+        `INSERT INTO session_knowledge_sources (session_id, source_id, version_id)
+         VALUES ($1,$2,$3)
+         ON CONFLICT (session_id, source_id) DO UPDATE SET version_id = EXCLUDED.version_id`,
+        [sessionId, sourceId, version?.id ?? null],
+      );
+    }
+  }
+
+  async sessionSources(
+    userId: string,
+    sessionId: string,
+  ): Promise<
+    Array<
+      PublicKnowledgeSource & {
+        versionId: string | null;
+        excerpt: string | null;
+      }
+    >
+  > {
+    if (!this.dataSource) {
+      const sources = await this.store.list(userId);
+      return sources.map((source) => ({
+        ...toPublicSource(source),
+        versionId: null,
+        excerpt: source.status === "ready" ? source.extractedText?.slice(0, 280) ?? null : null,
+      }));
+    }
+    const rows = (await this.dataSource.query(
+      `SELECT s.*, sk.version_id, v.extracted_text AS version_text, v.title AS version_title,
+              v.source_url AS version_url, v.fetched_at AS version_fetched_at, v.version AS frozen_version
+         FROM session_knowledge_sources sk
+         JOIN knowledge_sources s ON s.id = sk.source_id
+         LEFT JOIN knowledge_source_versions v ON v.id = sk.version_id
+        WHERE sk.session_id = $1 AND s.user_id = $2
+        ORDER BY s.created_at`,
+      [sessionId, userId],
+    )) as Array<Record<string, unknown>>;
+    return rows.map((row) => {
+      const source = toPublicSource({
+        id: String(row.id),
+        userId,
+        kind: row.kind as "file" | "url",
+        title: String(row.version_title ?? row.title ?? ""),
+        originalFilename: (row.original_filename as string | null) ?? null,
+        mimeType: (row.mime_type as string | null) ?? null,
+        byteSize: (row.byte_size as number | null) ?? null,
+        sourceUrl: (row.version_url as string | null) ?? (row.source_url as string | null),
+        status: row.status as PublicKnowledgeSource["status"],
+        errorMessage: (row.error_message as string | null) ?? null,
+        contentBytes: null,
+        extractedText: null,
+        fetchedAt: row.version_fetched_at
+          ? new Date(String(row.version_fetched_at)).toISOString()
+          : row.fetched_at
+            ? new Date(String(row.fetched_at)).toISOString()
+            : null,
+        version: Number(row.frozen_version ?? row.version ?? 0),
+        checksum: (row.checksum as string | null) ?? null,
+        createdAt: new Date(String(row.created_at)).toISOString(),
+        updatedAt: new Date(String(row.updated_at)).toISOString(),
+      });
+      const excerptSource =
+        typeof row.version_text === "string"
+          ? row.version_text
+          : typeof row.extracted_text === "string"
+            ? row.extracted_text
+            : null;
+      return {
+        ...source,
+        versionId: (row.version_id as string | null) ?? null,
+        excerpt: excerptSource ? excerptSource.slice(0, 280) : null,
+      };
+    });
+  }
+
+  async attachToSession(
+    userId: string,
+    sessionId: string,
+    sourceId: string,
+  ): Promise<void> {
+    const source = await this.requireOwned(userId, sourceId);
+    if (!this.dataSource) {
+      return;
+    }
+    await this.dataSource.query(
+      `INSERT INTO session_knowledge_sources (session_id, source_id)
+       VALUES ($1,$2)
+       ON CONFLICT DO NOTHING`,
+      [sessionId, source.id],
+    );
+  }
+
+  async detachFromSession(
+    userId: string,
+    sessionId: string,
+    sourceId: string,
+  ): Promise<void> {
+    await this.requireOwned(userId, sourceId);
+    if (!this.dataSource) {
+      return;
+    }
+    await this.dataSource.query(
+      `DELETE FROM session_knowledge_sources WHERE session_id = $1 AND source_id = $2`,
+      [sessionId, sourceId],
+    );
+  }
+
+  private async extract(
+    source: Awaited<ReturnType<KnowledgeStore["get"]>> & object,
+  ): Promise<string> {
+    if (source.kind === "url") {
+      if (!source.sourceUrl) {
+        throw new UrlFetchError("The reference URL is missing.");
+      }
+      const fetched = await fetchReferenceUrl(source.sourceUrl, this.fetchImpl);
+      source.byteSize = fetched.byteSize;
+      source.mimeType = fetched.contentType;
+      source.fetchedAt = fetched.fetchedAt;
+      source.sourceUrl = fetched.url;
+      if (!source.title || source.title === source.sourceUrl) {
+        source.title = fetched.title;
+      }
+      return fetched.text;
+    }
+
+    if (!source.contentBytes || !source.originalFilename) {
+      throw new ExtractError("The uploaded file is missing.");
+    }
+    const validation = validateUpload({
+      filename: source.originalFilename,
+      mimeType: source.mimeType ?? undefined,
+      bytes: source.contentBytes,
+    });
+    if (!validation.ok) {
+      throw new Error(validation.message);
+    }
+    return extractUploadText(validation.extension, source.contentBytes);
+  }
+
+  private async requireOwned(userId: string, id: string) {
+    const source = await this.store.get(userId, id);
+    if (!source) {
+      throw new Error("Knowledge source not found");
+    }
+    return source;
+  }
+
+  private async assertCapacity(userId: string): Promise<void> {
+    if ((await this.store.count(userId)) >= MAX_KNOWLEDGE_SOURCES) {
+      throw new Error("Remove an existing knowledge source before adding another.");
+    }
+  }
+
+  private async ensureUser(userId: string, displayName: string): Promise<void> {
+    if (!this.dataSource) {
+      return;
+    }
+    await persistUser(this.dataSource, userId, displayName);
+  }
+}

@@ -1,0 +1,53 @@
+const CHUNK_SIZE = 800;
+const CHUNK_OVERLAP = 120;
+
+export function chunkText(text: string): string[] {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return [];
+  }
+  if (normalized.length <= CHUNK_SIZE) {
+    return [normalized];
+  }
+
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < normalized.length) {
+    const end = Math.min(normalized.length, start + CHUNK_SIZE);
+    chunks.push(normalized.slice(start, end).trim());
+    if (end >= normalized.length) {
+      break;
+    }
+    start = Math.max(end - CHUNK_OVERLAP, start + 1);
+  }
+  return chunks.filter(Boolean);
+}
+
+export function retrieveRelevantChunks(
+  chunks: string[],
+  query: string,
+  limit = 4,
+): string[] {
+  const terms = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .map((term) => term.trim())
+    .filter((term) => term.length > 2);
+  if (terms.length === 0) {
+    return chunks.slice(0, limit);
+  }
+
+  return chunks
+    .map((chunk) => {
+      const haystack = chunk.toLowerCase();
+      const score = terms.reduce(
+        (total, term) => total + (haystack.includes(term) ? 1 : 0),
+        0,
+      );
+      return { chunk, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((left, right) => right.score - left.score)
+    .slice(0, limit)
+    .map((entry) => entry.chunk);
+}

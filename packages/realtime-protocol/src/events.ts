@@ -87,7 +87,19 @@ export const sessionEventPayloadSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("answer.completed"),
     answerId: z.string(),
+    questionId: z.string().optional(),
     text: z.string(),
+    sources: z
+      .array(
+        z.object({
+          sourceId: z.string(),
+          title: z.string(),
+          url: z.string().nullable(),
+          excerpt: z.string(),
+        }),
+      )
+      .optional(),
+    knowledgeMissing: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("session.usage.updated"),

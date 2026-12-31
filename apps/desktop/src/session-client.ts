@@ -58,16 +58,31 @@ export class SessionClient {
       method: "POST",
       body: JSON.stringify(config),
     });
-    this.sessionId = created.id;
+    return this.startExisting(created.id, {
+      captureConsent: config.captureConsent,
+      audioDeviceId: config.audioDeviceId,
+      proceedWithoutFailedSources: config.proceedWithoutFailedSources,
+      proceedWithoutContext: config.proceedWithoutContext,
+    });
+  }
+
+  async startExisting(
+    sessionId: string,
+    startBody: Record<string, unknown>,
+  ): Promise<string> {
+    if (!this.token) {
+      await this.login();
+    }
+    this.sessionId = sessionId;
     this.closed = false;
     this.lastSequence = 0;
     this.audioSequence = 0;
     this.connect();
-    await this.request(`/v1/sessions/${created.id}/start`, {
+    await this.request(`/v1/sessions/${sessionId}/start`, {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify(startBody),
     });
-    return created.id;
+    return sessionId;
   }
 
   async pause(): Promise<void> {

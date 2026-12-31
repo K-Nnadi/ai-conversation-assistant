@@ -28,6 +28,10 @@ import {
   startCheckout,
   type EntitlementSnapshot,
 } from "./billing-client";
+import { createDraft, updateDraft } from "./api";
+import { HistoryPanel } from "./HistoryPanel";
+import { PreparePanel } from "./PreparePanel";
+import { loadPrepState, savePrepState, type PrepState } from "./prep-state";
 import { SessionClient } from "./session-client";
 import { SettingsPanel } from "./SettingsPanel";
 import {
@@ -71,13 +75,15 @@ export function App() {
   const [snapshot, setSnapshot] = useState<CaptureSnapshot>(idleSnapshot);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
-  const [saveHistory, setSaveHistory] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptViewState>(emptyTranscriptState);
   const [linkStatus, setLinkStatus] = useState("offline");
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [entitlement, setEntitlement] = useState<EntitlementSnapshot | null>(null);
   const [billingError, setBillingError] = useState<string | null>(null);
+  const [view, setView] = useState<"live" | "prepare" | "history">("live");
+  const [prep, setPrep] = useState<PrepState>(() => loadPrepState());
+  const saveHistory = prep.saveHistory;
   const clientRef = useRef<SessionClient | null>(null);
   const pumpRef = useRef<number | null>(null);
 
@@ -89,6 +95,10 @@ export function App() {
       setBillingError(error instanceof Error ? error.message : String(error));
     }
   }
+
+  useEffect(() => {
+    savePrepState(prep);
+  }, [prep]);
 
   async function refreshDevices() {
     const listed = await listOutputDevices();
@@ -171,19 +181,33 @@ export function App() {
         setLinkStatus,
       );
       clientRef.current = client;
-      await client.createAndStart({
-        mode: "technical_qa",
-        history: saveHistory ? "save" : "discard",
-        sourceLanguage: "auto",
-        readingLanguage: "en",
-        answerLanguage: "en",
-        translationMode: "off",
-        knowledgeSourceIds: [],
+      const draftBody = {
+        mode: prep.mode,
+        history: prep.saveHistory ? "save" : "discard",
+        name: prep.name,
+        description: prep.description,
+        sourceLanguage: prep.sourceLanguage,
+        readingLanguage: prep.readingLanguage,
+        answerLanguage: prep.answerLanguage,
+        translationMode: prep.translationMode,
+        recordAudio: prep.recordAudio,
+        proceedWithoutFailedSources: prep.proceedWithoutFailedSources,
+        proceedWithoutContext: prep.proceedWithoutContext,
+        audioDeviceId: deviceId,
+      };
+      const draft = prep.draftId
+        ? await updateDraft(prep.draftId, draftBody)
+        : await createDraft(draftBody);
+      setPrep({ ...prep, draftId: draft.id, name: draft.config.name });
+      await client.startExisting(draft.id, {
         captureConsent: {
           systemAudio: true,
           microphone: false,
           acknowledgedAt: new Date().toISOString(),
         },
+        audioDeviceId: deviceId,
+        proceedWithoutFailedSources: prep.proceedWithoutFailedSources,
+        proceedWithoutContext: prep.proceedWithoutContext,
       });
       setSnapshot(await startCapture(deviceId ?? undefined));
       startPump();
@@ -250,13 +274,39 @@ export function App() {
               Assistant
             </Title>
             <Text size="xs" c="dimmed" data-tauri-drag-region>
-              Live conversation
+              {view === "prepare"
+                ? "Session preparation"
+                : view === "history"
+                  ? "Session history"
+                  : "Live conversation"}
             </Text>
           </div>
           <Group gap="xs">
             <span className="status-pill" style={{ background: statusColor(snapshot.status) === "gray" ? "rgba(142,142,147,0.28)" : undefined, color: statusColor(snapshot.status) === "teal" ? "#30d158" : statusColor(snapshot.status) === "yellow" ? "#ffd60a" : statusColor(snapshot.status) === "red" ? "#ff453a" : undefined }}>
               {snapshot.status}
             </span>
+            <button
+              type="button"
+              className="gear-button"
+              aria-label="Open preparation"
+              onClick={() => {
+                setSettingsOpen(false);
+                setView("prepare");
+              }}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              className="gear-button"
+              aria-label="Open history"
+              onClick={() => {
+                setSettingsOpen(false);
+                setView("history");
+              }}
+            >
+              ☰
+            </button>
             <button
               type="button"
               className="gear-button"
@@ -271,11 +321,21 @@ export function App() {
 
         {settingsOpen ? (
           <SettingsPanel onClose={() => setSettingsOpen(false)} />
+        ) : view === "prepare" ? (
+          <PreparePanel
+            prep={prep}
+            disabled={active}
+            audioReady={devices.length > 0 && Boolean(deviceId)}
+            onChange={setPrep}
+          />
+        ) : view === "history" ? (
+          <HistoryPanel />
         ) : (
           <div className="ios-scroll">
             <Text className="footnote" mb="sm">
               Capture starts after you confirm permission and press Start. Audio
-              is streamed for transcription and is not written to disk.
+              is streamed for transcription. Raw audio is kept only if you enable
+              recording.
             </Text>
 
             <div className="ios-section">
@@ -397,6 +457,17 @@ export function App() {
                       Generated replies need an OpenAI key on this machine.
                     </Text>
                   )}
+                  {!transcript.answer.streaming && transcript.answer.sources.length > 0 ? (
+                    <Text size="xs" c="dimmed" mt={6}>
+                      Sources:{" "}
+                      {transcript.answer.sources.map((source) => source.title).join(", ")}
+                    </Text>
+                  ) : null}
+                  {!transcript.answer.streaming && transcript.answer.knowledgeMissing ? (
+                    <Text size="xs" c="dimmed" mt={6}>
+                      Selected knowledge did not contain evidence for this answer.
+                    </Text>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -485,9 +556,31 @@ export function App() {
                   <Switch
                     label="Save transcript history"
                     checked={saveHistory}
-                    onChange={(event) => setSaveHistory(event.currentTarget.checked)}
+                    onChange={(event) =>
+                      setPrep({ ...prep, saveHistory: event.currentTarget.checked })
+                    }
                     disabled={active}
                   />
+                </div>
+                <div className="grouped-row">
+                  <Switch
+                    label="Keep a recording of this session"
+                    checked={prep.recordAudio}
+                    onChange={(event) =>
+                      setPrep({ ...prep, recordAudio: event.currentTarget.checked })
+                    }
+                    disabled={active}
+                  />
+                </div>
+                <div className="grouped-row">
+                  <Text size="sm">
+                    {prep.name.trim() || "Untitled session"}
+                    {` · ${prep.mode.replaceAll("_", " ")}`}
+                    {prep.draftId ? " · draft saved" : ""}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    Open Prepare to name the session and index materials.
+                  </Text>
                 </div>
                 <div className="grouped-row">
                   <Switch
@@ -537,6 +630,17 @@ export function App() {
         )}
         {settingsOpen ? null : (
           <div className="action-dock">
+            {view !== "live" ? (
+              <Button
+                variant="subtle"
+                radius="xl"
+                mb="xs"
+                fullWidth
+                onClick={() => setView("live")}
+              >
+                Back to live overlay
+              </Button>
+            ) : null}
             <div className="ios-actions">
               <Button
                 onClick={() => {
