@@ -1,4 +1,6 @@
 import type { DataSource } from "typeorm";
+import { resolveUserId } from "../db/persist";
+import type { EntityId } from "../db/ids";
 import type {
   HistoryDetail,
   HistoryListItem,
@@ -8,21 +10,21 @@ import type {
 
 export interface HistoryStore {
   list(userId: string, query: HistoryQuery): Promise<HistoryListItem[]>;
-  get(userId: string, sessionId: string): Promise<HistoryDetail | null>;
-  rename(userId: string, sessionId: string, name: string): Promise<HistoryDetail>;
-  delete(userId: string, sessionId: string): Promise<boolean>;
+  get(userId: string, sessionId: EntityId): Promise<HistoryDetail | null>;
+  rename(userId: string, sessionId: EntityId, name: string): Promise<HistoryDetail>;
+  delete(userId: string, sessionId: EntityId): Promise<boolean>;
   getRecording(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
   ): Promise<HistoryRecording | null>;
   saveRecording(
-    sessionId: string,
+    sessionId: EntityId,
     mimeType: string,
     bytes: Uint8Array,
   ): Promise<void>;
-  deleteRecording(sessionId: string): Promise<void>;
+  deleteRecording(sessionId: EntityId): Promise<void>;
   saveSummary(
-    sessionId: string,
+    sessionId: EntityId,
     summary: {
       status: string;
       text: string | null;
@@ -30,22 +32,22 @@ export interface HistoryStore {
     },
   ): Promise<void>;
   saveReview(
-    sessionId: string,
+    sessionId: EntityId,
     review: {
       unansweredQuestions: string[];
       followUps: string[];
       feedback: string | null;
     },
   ): Promise<void>;
-  deleteRecordingForUser(userId: string, sessionId: string): Promise<boolean>;
+  deleteRecordingForUser(userId: string, sessionId: EntityId): Promise<boolean>;
 }
 
 export class MemoryHistoryStore implements HistoryStore {
   readonly sessions = new Map<
-    string,
+    EntityId,
     HistoryDetail & { userId: string; retainHistory: boolean }
   >();
-  readonly recordings = new Map<string, HistoryRecording>();
+  readonly recordings = new Map<EntityId, HistoryRecording>();
 
   seed(
     session: HistoryDetail & { userId: string; retainHistory?: boolean },
@@ -96,7 +98,7 @@ export class MemoryHistoryStore implements HistoryStore {
       .map(toListItem);
   }
 
-  async get(userId: string, sessionId: string): Promise<HistoryDetail | null> {
+  async get(userId: string, sessionId: EntityId): Promise<HistoryDetail | null> {
     const session = this.sessions.get(sessionId);
     if (!session || session.userId !== userId || !session.retainHistory) {
       return null;
@@ -109,7 +111,7 @@ export class MemoryHistoryStore implements HistoryStore {
 
   async rename(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
     name: string,
   ): Promise<HistoryDetail> {
     const session = await this.get(userId, sessionId);
@@ -124,7 +126,7 @@ export class MemoryHistoryStore implements HistoryStore {
     return { ...stored, hasRecording: this.recordings.has(sessionId) };
   }
 
-  async delete(userId: string, sessionId: string): Promise<boolean> {
+  async delete(userId: string, sessionId: EntityId): Promise<boolean> {
     const session = this.sessions.get(sessionId);
     if (!session || session.userId !== userId) {
       return false;
@@ -136,7 +138,7 @@ export class MemoryHistoryStore implements HistoryStore {
 
   async getRecording(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
   ): Promise<HistoryRecording | null> {
     const session = await this.get(userId, sessionId);
     if (!session || !session.recordAudio) {
@@ -146,7 +148,7 @@ export class MemoryHistoryStore implements HistoryStore {
   }
 
   async saveRecording(
-    sessionId: string,
+    sessionId: EntityId,
     mimeType: string,
     bytes: Uint8Array,
   ): Promise<void> {
@@ -157,7 +159,7 @@ export class MemoryHistoryStore implements HistoryStore {
     }
   }
 
-  async deleteRecording(sessionId: string): Promise<void> {
+  async deleteRecording(sessionId: EntityId): Promise<void> {
     this.recordings.delete(sessionId);
     const session = this.sessions.get(sessionId);
     if (session) {
@@ -167,7 +169,7 @@ export class MemoryHistoryStore implements HistoryStore {
 
   async deleteRecordingForUser(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
   ): Promise<boolean> {
     const session = await this.get(userId, sessionId);
     if (!session) {
@@ -178,7 +180,7 @@ export class MemoryHistoryStore implements HistoryStore {
   }
 
   async saveReview(
-    sessionId: string,
+    sessionId: EntityId,
     review: {
       unansweredQuestions: string[];
       followUps: string[];
@@ -195,7 +197,7 @@ export class MemoryHistoryStore implements HistoryStore {
   }
 
   async saveSummary(
-    sessionId: string,
+    sessionId: EntityId,
     summary: { status: string; text: string | null; error: string | null },
   ): Promise<void> {
     const session = this.sessions.get(sessionId);
@@ -212,11 +214,16 @@ export class PostgresHistoryStore implements HistoryStore {
   constructor(private readonly dataSource: DataSource) {}
 
   async list(userId: string, query: HistoryQuery): Promise<HistoryListItem[]> {
-    const params: unknown[] = [userId];
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
+      return [];
+    }
+    const params: unknown[] = [userPk];
     const clauses = [
       "s.user_id = $1",
       "s.retain_history = TRUE",
       "s.ended_at IS NOT NULL",
+      "s.deleted_at IS NULL",
     ];
 
     if (query.mode) {
@@ -225,12 +232,12 @@ export class PostgresHistoryStore implements HistoryStore {
     }
     if (query.recording === "recorded") {
       clauses.push(
-        `EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id)`,
+        `EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id AND r.deleted_at IS NULL)`,
       );
     }
     if (query.recording === "transcript_only") {
       clauses.push(
-        `NOT EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id)`,
+        `NOT EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id AND r.deleted_at IS NULL)`,
       );
     }
     if (query.from) {
@@ -249,11 +256,12 @@ export class PostgresHistoryStore implements HistoryStore {
         OR s.description ILIKE $${index}
         OR EXISTS (
           SELECT 1 FROM transcript_segments t
-           WHERE t.session_id = s.id AND t.text ILIKE $${index}
+           WHERE t.session_id = s.id AND t.deleted_at IS NULL AND t.text ILIKE $${index}
         )
         OR EXISTS (
           SELECT 1 FROM session_events e
            WHERE e.session_id = s.id
+             AND e.deleted_at IS NULL
              AND e.name IN ('question.detected', 'answer.completed')
              AND e.payload::text ILIKE $${index}
         )
@@ -263,7 +271,7 @@ export class PostgresHistoryStore implements HistoryStore {
     const rows = (await this.dataSource.query(
       `SELECT s.id, s.name, s.description, s.mode, s.status, s.lifecycle, s.started_at, s.ended_at,
               s.duration_ms, s.record_audio,
-              EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id) AS has_recording
+              EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id AND r.deleted_at IS NULL) AS has_recording
          FROM sessions s
         WHERE ${clauses.join(" AND ")}
         ORDER BY ${query.sort === "duration" ? "s.duration_ms DESC NULLS LAST" : "s.ended_at DESC"}`,
@@ -272,13 +280,17 @@ export class PostgresHistoryStore implements HistoryStore {
     return rows.map(listFromRow);
   }
 
-  async get(userId: string, sessionId: string): Promise<HistoryDetail | null> {
+  async get(userId: string, sessionId: EntityId): Promise<HistoryDetail | null> {
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
+      return null;
+    }
     const rows = (await this.dataSource.query(
       `SELECT s.*,
-              EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id) AS has_recording
+              EXISTS(SELECT 1 FROM session_recordings r WHERE r.session_id = s.id AND r.deleted_at IS NULL) AS has_recording
          FROM sessions s
-        WHERE s.id = $1 AND s.user_id = $2 AND s.retain_history = TRUE`,
-      [sessionId, userId],
+        WHERE s.id = $1 AND s.user_id = $2 AND s.retain_history = TRUE AND s.deleted_at IS NULL`,
+      [sessionId, userPk],
     )) as SessionDetailRow[];
     const row = rows[0];
     if (!row) {
@@ -288,14 +300,14 @@ export class PostgresHistoryStore implements HistoryStore {
     const transcripts = (await this.dataSource.query(
       `SELECT segment_id, text, started_at_ms
          FROM transcript_segments
-        WHERE session_id = $1
+        WHERE session_id = $1 AND deleted_at IS NULL
         ORDER BY started_at_ms, created_at`,
       [sessionId],
     )) as Array<{ segment_id: string; text: string; started_at_ms: number }>;
 
     const events = (await this.dataSource.query(
       `SELECT name, payload FROM session_events
-        WHERE session_id = $1
+        WHERE session_id = $1 AND deleted_at IS NULL
         ORDER BY sequence`,
       [sessionId],
     )) as Array<{ name: string; payload: Record<string, unknown> }>;
@@ -303,7 +315,7 @@ export class PostgresHistoryStore implements HistoryStore {
     const translations = (await this.dataSource.query(
       `SELECT segment_id, text, target_language
          FROM translations
-        WHERE session_id = $1
+        WHERE session_id = $1 AND deleted_at IS NULL
         ORDER BY created_at`,
       [sessionId],
     )) as Array<{
@@ -332,7 +344,7 @@ export class PostgresHistoryStore implements HistoryStore {
           ? event.payload.sources.map((source) => {
               const item = source as Record<string, unknown>;
               return {
-                sourceId: String(item.sourceId ?? ""),
+                sourceId: Number(item.sourceId ?? 0),
                 title: String(item.title ?? ""),
                 url: typeof item.url === "string" ? item.url : null,
                 excerpt: String(item.excerpt ?? ""),
@@ -363,7 +375,7 @@ export class PostgresHistoryStore implements HistoryStore {
          FROM session_knowledge_sources sk
          JOIN knowledge_sources s ON s.id = sk.source_id
          LEFT JOIN knowledge_source_versions v ON v.id = sk.version_id
-        WHERE sk.session_id = $1`,
+        WHERE sk.session_id = $1 AND sk.deleted_at IS NULL AND s.deleted_at IS NULL`,
       [sessionId],
     )) as Array<Record<string, unknown>>;
 
@@ -396,7 +408,7 @@ export class PostgresHistoryStore implements HistoryStore {
               ? source.extracted_text
               : null;
         return {
-          id: String(source.id),
+          id: Number(source.id),
           title: String(source.version_title ?? source.title ?? ""),
           kind: String(source.kind ?? "file"),
           sourceUrl:
@@ -427,15 +439,15 @@ export class PostgresHistoryStore implements HistoryStore {
 
   async rename(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
     name: string,
   ): Promise<HistoryDetail> {
     const updated = (await this.dataSource.query(
-      `UPDATE sessions SET name = $3
-        WHERE id = $1 AND user_id = $2 AND retain_history = TRUE
+      `UPDATE sessions SET name = $3, updated_at = NOW()
+        WHERE id = $1 AND user_id = $2 AND retain_history = TRUE AND deleted_at IS NULL
         RETURNING id`,
-      [sessionId, userId, name],
-    )) as Array<{ id: string }>;
+      [sessionId, (await resolveUserId(this.dataSource, userId)) ?? 0, name],
+    )) as Array<{ id: number }>;
     if (updated.length === 0) {
       throw new Error("Session not found");
     }
@@ -446,17 +458,19 @@ export class PostgresHistoryStore implements HistoryStore {
     return detail;
   }
 
-  async delete(userId: string, sessionId: string): Promise<boolean> {
+  async delete(userId: string, sessionId: EntityId): Promise<boolean> {
     const rows = (await this.dataSource.query(
-      `DELETE FROM sessions WHERE id = $1 AND user_id = $2 RETURNING id`,
-      [sessionId, userId],
-    )) as Array<{ id: string }>;
+      `UPDATE sessions SET deleted_at = NOW(), updated_at = NOW()
+        WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+        RETURNING id`,
+      [sessionId, (await resolveUserId(this.dataSource, userId)) ?? 0],
+    )) as Array<{ id: number }>;
     return rows.length > 0;
   }
 
   async getRecording(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
   ): Promise<HistoryRecording | null> {
     const rows = (await this.dataSource.query(
       `SELECT r.mime_type, r.audio
@@ -465,8 +479,10 @@ export class PostgresHistoryStore implements HistoryStore {
         WHERE r.session_id = $1
           AND s.user_id = $2
           AND s.retain_history = TRUE
-          AND s.record_audio = TRUE`,
-      [sessionId, userId],
+          AND s.record_audio = TRUE
+          AND r.deleted_at IS NULL
+          AND s.deleted_at IS NULL`,
+      [sessionId, (await resolveUserId(this.dataSource, userId)) ?? 0],
     )) as Array<{ mime_type: string; audio: Buffer }>;
     const row = rows[0];
     if (!row) {
@@ -476,42 +492,44 @@ export class PostgresHistoryStore implements HistoryStore {
   }
 
   async saveRecording(
-    sessionId: string,
+    sessionId: EntityId,
     mimeType: string,
     bytes: Uint8Array,
   ): Promise<void> {
     await this.dataSource.query(
       `INSERT INTO session_recordings (session_id, mime_type, byte_size, audio)
        VALUES ($1,$2,$3,$4)
-       ON CONFLICT (session_id) DO UPDATE SET
+       ON CONFLICT (session_id) WHERE deleted_at IS NULL DO UPDATE SET
          mime_type = EXCLUDED.mime_type,
          byte_size = EXCLUDED.byte_size,
-         audio = EXCLUDED.audio`,
+         audio = EXCLUDED.audio,
+         updated_at = NOW()`,
       [sessionId, mimeType, bytes.byteLength, Buffer.from(bytes)],
     );
   }
 
-  async deleteRecording(sessionId: string): Promise<void> {
+  async deleteRecording(sessionId: EntityId): Promise<void> {
     await this.dataSource.query(
-      `DELETE FROM session_recordings WHERE session_id = $1`,
+      `UPDATE session_recordings SET deleted_at = NOW(), updated_at = NOW()
+        WHERE session_id = $1 AND deleted_at IS NULL`,
       [sessionId],
     );
   }
 
   async saveSummary(
-    sessionId: string,
+    sessionId: EntityId,
     summary: { status: string; text: string | null; error: string | null },
   ): Promise<void> {
     await this.dataSource.query(
       `UPDATE sessions
-          SET summary_status = $2, summary = $3, summary_error = $4
-        WHERE id = $1`,
+          SET summary_status = $2, summary = $3, summary_error = $4, updated_at = NOW()
+        WHERE id = $1 AND deleted_at IS NULL`,
       [sessionId, summary.status, summary.text, summary.error],
     );
   }
 
   async saveReview(
-    sessionId: string,
+    sessionId: EntityId,
     review: {
       unansweredQuestions: string[];
       followUps: string[];
@@ -522,8 +540,9 @@ export class PostgresHistoryStore implements HistoryStore {
       `UPDATE sessions
           SET unanswered_questions = $2::jsonb,
               follow_ups = $3::jsonb,
-              feedback = $4
-        WHERE id = $1`,
+              feedback = $4,
+            updated_at = NOW()
+        WHERE id = $1 AND deleted_at IS NULL`,
       [
         sessionId,
         JSON.stringify(review.unansweredQuestions),
@@ -535,7 +554,7 @@ export class PostgresHistoryStore implements HistoryStore {
 
   async deleteRecordingForUser(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
   ): Promise<boolean> {
     const detail = await this.get(userId, sessionId);
     if (!detail) {
@@ -547,7 +566,7 @@ export class PostgresHistoryStore implements HistoryStore {
 }
 
 interface SessionListRow {
-  id: string;
+  id: number;
   name: string;
   description: string;
   mode: string;
@@ -582,7 +601,7 @@ function listFromRow(row: SessionListRow): HistoryListItem {
       ? Math.max(0, new Date(endedAt).getTime() - new Date(startedAt).getTime())
       : null);
   return {
-    id: row.id,
+    id: Number(row.id),
     name: row.name,
     description: row.description,
     mode: row.mode,

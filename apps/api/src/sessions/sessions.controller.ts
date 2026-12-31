@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import { loadConfig } from "../config";
 import { readBearerToken, verifyDevToken } from "../auth/dev-auth";
+import { parseEntityId } from "../db/ids";
 import { KnowledgeService } from "../knowledge/knowledge-service";
 import { SessionHub } from "./session-hub";
 
@@ -79,7 +80,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return this.sessions.getSession(id, user.id);
+      return this.sessions.getSession(parseEntityId(id), user.id);
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -93,7 +94,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.updateDraft(id, user.id, body ?? {});
+      return await this.sessions.updateDraft(parseEntityId(id), user.id, body ?? {});
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -106,7 +107,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.readiness(id, user.id);
+      return await this.sessions.readiness(parseEntityId(id), user.id);
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -119,7 +120,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.markReady(id, user.id);
+      return await this.sessions.markReady(parseEntityId(id), user.id);
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -132,8 +133,9 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      this.sessions.getSession(id, user.id);
-      return { sources: await this.knowledge.sessionSources(user.id, id) };
+      const sessionId = parseEntityId(id);
+      this.sessions.getSession(sessionId, user.id);
+      return { sources: await this.knowledge.sessionSources(user.id, sessionId) };
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -145,7 +147,7 @@ export class SessionsController {
     @Param("id") id: string,
     @Body()
     body: {
-      sourceId?: string;
+      sourceId?: string | number;
       filename?: string;
       mimeType?: string;
       contentBase64?: string;
@@ -155,8 +157,12 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      const session = this.sessions.getSession(id, user.id);
-      let sourceId = body.sourceId;
+      const sessionId = parseEntityId(id);
+      const session = this.sessions.getSession(sessionId, user.id);
+      let sourceId =
+        body.sourceId === undefined || body.sourceId === null || body.sourceId === ""
+          ? undefined
+          : parseEntityId(body.sourceId);
       if (!sourceId && body.contentBase64 && body.filename) {
         const uploaded = await this.knowledge.upload(user.id, user.displayName, {
           filename: body.filename,
@@ -165,7 +171,7 @@ export class SessionsController {
         });
         sourceId = uploaded.id;
       } else if (!sourceId && body.url) {
-        const attached = await this.knowledge.sessionSources(user.id, id);
+        const attached = await this.knowledge.sessionSources(user.id, sessionId);
         const existing = attached.find((source) => source.sourceUrl === body.url);
         if (existing) {
           sourceId = existing.id;
@@ -180,11 +186,11 @@ export class SessionsController {
       if (!sourceId) {
         throw new Error("Choose a file, URL, or existing knowledge source.");
       }
-      await this.knowledge.attachToSession(user.id, id, sourceId);
+      await this.knowledge.attachToSession(user.id, sessionId, sourceId);
       const knowledgeSourceIds = [
         ...new Set([...session.config.knowledgeSourceIds, sourceId]),
       ];
-      return await this.sessions.updateDraft(id, user.id, { knowledgeSourceIds });
+      return await this.sessions.updateDraft(sessionId, user.id, { knowledgeSourceIds });
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -198,8 +204,8 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      this.sessions.getSession(id, user.id);
-      return await this.knowledge.index(user.id, sourceId);
+      this.sessions.getSession(parseEntityId(id), user.id);
+      return await this.knowledge.index(user.id, parseEntityId(sourceId));
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -213,11 +219,13 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      const session = this.sessions.getSession(id, user.id);
-      await this.knowledge.detachFromSession(user.id, id, sourceId);
-      return await this.sessions.updateDraft(id, user.id, {
+      const sessionId = parseEntityId(id);
+      const parsedSourceId = parseEntityId(sourceId);
+      const session = this.sessions.getSession(sessionId, user.id);
+      await this.knowledge.detachFromSession(user.id, sessionId, parsedSourceId);
+      return await this.sessions.updateDraft(sessionId, user.id, {
         knowledgeSourceIds: session.config.knowledgeSourceIds.filter(
-          (value) => value !== sourceId,
+          (value) => value !== parsedSourceId,
         ),
       });
     } catch (error) {
@@ -233,7 +241,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.start(id, user.id, body ?? {});
+      return await this.sessions.start(parseEntityId(id), user.id, body ?? {});
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -246,7 +254,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.pause(id, user.id);
+      return await this.sessions.pause(parseEntityId(id), user.id);
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -259,7 +267,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.resume(id, user.id);
+      return await this.sessions.resume(parseEntityId(id), user.id);
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -272,7 +280,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.requestReply(id, user.id);
+      return await this.sessions.requestReply(parseEntityId(id), user.id);
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -286,7 +294,7 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.end(id, user.id, body?.retainHistory);
+      return await this.sessions.end(parseEntityId(id), user.id, body?.retainHistory);
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -301,7 +309,7 @@ export class SessionsController {
     try {
       const user = this.requireUser(authorization);
       return {
-        events: this.sessions.replay(id, user.id, Number(afterSequence ?? 0)),
+        events: this.sessions.replay(parseEntityId(id), user.id, Number(afterSequence ?? 0)),
       };
     } catch (error) {
       throw this.toHttp(error);
@@ -326,6 +334,9 @@ export class SessionsController {
     const message = error instanceof Error ? error.message : "Request failed";
     if (message === "Session not found") {
       return new HttpException(message, HttpStatus.NOT_FOUND);
+    }
+    if (message === "Invalid id") {
+      return new HttpException(message, HttpStatus.BAD_REQUEST);
     }
     if (message.startsWith("Invalid session transition")) {
       return new HttpException(message, HttpStatus.CONFLICT);

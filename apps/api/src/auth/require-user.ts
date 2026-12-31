@@ -21,6 +21,9 @@ export function toHttpError(error: unknown): HttpException {
   if (message === "Session not found" || message === "Knowledge source not found") {
     return new HttpException(message, HttpStatus.NOT_FOUND);
   }
+  if (message === "Invalid id") {
+    return new HttpException(message, HttpStatus.BAD_REQUEST);
+  }
   if (message.startsWith("Invalid session transition")) {
     return new HttpException(message, HttpStatus.CONFLICT);
   }

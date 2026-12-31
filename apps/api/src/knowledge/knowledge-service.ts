@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   MAX_KNOWLEDGE_SOURCES,
   decodeBase64Bytes,
@@ -6,7 +5,8 @@ import {
   knowledgeUrlSchema,
   validateUpload,
 } from "@conversation-assistant/shared";
-import { persistUser } from "../db/persist";
+import { persistUser, resolveUserId } from "../db/persist";
+import type { EntityId } from "../db/ids";
 import type { DataSource } from "typeorm";
 import { chunkText, retrieveRelevantChunks } from "./chunk";
 import { ExtractError, extractUploadText } from "./extract";
@@ -63,7 +63,7 @@ export class KnowledgeService {
     await this.assertCapacity(userId);
     const now = new Date().toISOString();
     const source = {
-      id: randomUUID(),
+      id: 0,
       userId,
       kind: "file" as const,
       title: input.filename,
@@ -81,8 +81,7 @@ export class KnowledgeService {
       createdAt: now,
       updatedAt: now,
     };
-    await this.store.save(source);
-    return toPublicSource(source);
+    return toPublicSource(await this.store.save(source));
   }
 
   async addUrl(
@@ -101,7 +100,7 @@ export class KnowledgeService {
     await this.assertCapacity(userId);
     const now = new Date().toISOString();
     const source = {
-      id: randomUUID(),
+      id: 0,
       userId,
       kind: "url" as const,
       title: input.title?.trim() || input.url,
@@ -119,18 +118,17 @@ export class KnowledgeService {
       createdAt: now,
       updatedAt: now,
     };
-    await this.store.save(source);
-    return toPublicSource(source);
+    return toPublicSource(await this.store.save(source));
   }
 
-  async index(userId: string, id: string): Promise<PublicKnowledgeSource> {
+  async index(userId: string, id: EntityId): Promise<PublicKnowledgeSource> {
     const source = await this.requireOwned(userId, id);
     const storedBytes = source.contentBytes ? source.contentBytes.slice() : null;
     source.contentBytes = storedBytes;
     source.status = "processing";
     source.errorMessage = null;
     source.updatedAt = new Date().toISOString();
-    await this.store.save(source);
+    Object.assign(source, await this.store.save(source));
 
     try {
       const extracted = await this.extract(source);
@@ -149,7 +147,7 @@ export class KnowledgeService {
       source.updatedAt = new Date().toISOString();
       await this.store.replaceChunks(source.id, chunks);
       await this.store.saveVersion({
-        id: randomUUID(),
+        id: 0,
         sourceId: source.id,
         version: nextVersion,
         checksum,
@@ -159,8 +157,7 @@ export class KnowledgeService {
         title: source.title,
         createdAt: source.updatedAt,
       });
-      await this.store.save(source);
-      return toPublicSource(source);
+      return toPublicSource(await this.store.save(source));
     } catch (error) {
       source.contentBytes = storedBytes;
       source.status = "failed";
@@ -180,7 +177,7 @@ export class KnowledgeService {
 
   async indexMany(
     userId: string,
-    ids: string[],
+    ids: EntityId[],
   ): Promise<PublicKnowledgeSource[]> {
     const results: PublicKnowledgeSource[] = [];
     for (const id of ids) {
@@ -196,7 +193,7 @@ export class KnowledgeService {
     return results;
   }
 
-  async remove(userId: string, id: string): Promise<void> {
+  async remove(userId: string, id: EntityId): Promise<void> {
     const deleted = await this.store.delete(userId, id);
     if (!deleted) {
       throw new Error("Knowledge source not found");
@@ -205,7 +202,7 @@ export class KnowledgeService {
 
   async assertReady(
     userId: string,
-    sourceIds: string[],
+    sourceIds: EntityId[],
     proceedWithoutFailed = false,
   ): Promise<void> {
     for (const id of sourceIds) {
@@ -232,7 +229,7 @@ export class KnowledgeService {
 
   async retrieve(
     userId: string,
-    sourceIds: string[],
+    sourceIds: EntityId[],
     query: string,
   ): Promise<string[]> {
     const hits = await this.retrieveHits(userId, sourceIds, query);
@@ -241,7 +238,7 @@ export class KnowledgeService {
 
   async retrieveHits(
     userId: string,
-    sourceIds: string[],
+    sourceIds: EntityId[],
     query: string,
   ): Promise<KnowledgeHit[]> {
     if (sourceIds.length === 0) {
@@ -270,8 +267,8 @@ export class KnowledgeService {
 
   async freezeVersions(
     userId: string,
-    sessionId: string,
-    sourceIds: string[],
+    sessionId: EntityId,
+    sourceIds: EntityId[],
   ): Promise<void> {
     if (!this.dataSource) {
       return;
@@ -285,7 +282,9 @@ export class KnowledgeService {
       await this.dataSource.query(
         `INSERT INTO session_knowledge_sources (session_id, source_id, version_id)
          VALUES ($1,$2,$3)
-         ON CONFLICT (session_id, source_id) DO UPDATE SET version_id = EXCLUDED.version_id`,
+         ON CONFLICT (session_id, source_id) WHERE deleted_at IS NULL DO UPDATE SET
+           version_id = EXCLUDED.version_id,
+           updated_at = NOW()`,
         [sessionId, sourceId, version?.id ?? null],
       );
     }
@@ -293,11 +292,11 @@ export class KnowledgeService {
 
   async sessionSources(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
   ): Promise<
     Array<
       PublicKnowledgeSource & {
-        versionId: string | null;
+        versionId: number | null;
         excerpt: string | null;
       }
     >
@@ -318,12 +317,13 @@ export class KnowledgeService {
          JOIN knowledge_sources s ON s.id = sk.source_id
          LEFT JOIN knowledge_source_versions v ON v.id = sk.version_id
         WHERE sk.session_id = $1 AND s.user_id = $2
+          AND sk.deleted_at IS NULL AND s.deleted_at IS NULL
         ORDER BY s.created_at`,
-      [sessionId, userId],
+      [sessionId, (await resolveUserId(this.dataSource, userId)) ?? 0],
     )) as Array<Record<string, unknown>>;
     return rows.map((row) => {
       const source = toPublicSource({
-        id: String(row.id),
+        id: Number(row.id),
         userId,
         kind: row.kind as "file" | "url",
         title: String(row.version_title ?? row.title ?? ""),
@@ -353,7 +353,7 @@ export class KnowledgeService {
             : null;
       return {
         ...source,
-        versionId: (row.version_id as string | null) ?? null,
+        versionId: row.version_id == null ? null : Number(row.version_id),
         excerpt: excerptSource ? excerptSource.slice(0, 280) : null,
       };
     });
@@ -361,8 +361,8 @@ export class KnowledgeService {
 
   async attachToSession(
     userId: string,
-    sessionId: string,
-    sourceId: string,
+    sessionId: EntityId,
+    sourceId: EntityId,
   ): Promise<void> {
     const source = await this.requireOwned(userId, sourceId);
     if (!this.dataSource) {
@@ -378,15 +378,17 @@ export class KnowledgeService {
 
   async detachFromSession(
     userId: string,
-    sessionId: string,
-    sourceId: string,
+    sessionId: EntityId,
+    sourceId: EntityId,
   ): Promise<void> {
     await this.requireOwned(userId, sourceId);
     if (!this.dataSource) {
       return;
     }
     await this.dataSource.query(
-      `DELETE FROM session_knowledge_sources WHERE session_id = $1 AND source_id = $2`,
+      `UPDATE session_knowledge_sources
+          SET deleted_at = NOW(), updated_at = NOW()
+        WHERE session_id = $1 AND source_id = $2 AND deleted_at IS NULL`,
       [sessionId, sourceId],
     );
   }
@@ -459,7 +461,7 @@ export class KnowledgeService {
     );
   }
 
-  private async requireOwned(userId: string, id: string) {
+  private async requireOwned(userId: string, id: EntityId) {
     const source = await this.store.get(userId, id);
     if (!source) {
       throw new Error("Knowledge source not found");

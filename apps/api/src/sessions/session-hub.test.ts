@@ -61,6 +61,9 @@ class RecordingDataSource {
 
   async query(sql: string, params: unknown[] = []): Promise<unknown[]> {
     this.statements.push({ sql, params });
+    if (sql.includes("RETURNING id")) {
+      return [{ id: 1 }];
+    }
     return [];
   }
 }
@@ -317,13 +320,13 @@ describe("session hub", () => {
       saveStore.statements.some(
         (statement) =>
           statement.sql.includes("INSERT INTO session_events") &&
-          String(statement.params[4]) === "answer.completed",
+          String(statement.params[3]) === "answer.completed",
       ),
     );
     await saveHub.end(saved.id, "user_1", true);
     expect(
       saveStore.statements.some((statement) =>
-        statement.sql.includes("DELETE FROM session_events"),
+        statement.sql.includes("UPDATE session_events SET deleted_at"),
       ),
     ).toBe(false);
 
@@ -352,13 +355,13 @@ describe("session hub", () => {
       discardStore.statements.some(
         (statement) =>
           statement.sql.includes("INSERT INTO session_events") &&
-          String(statement.params[4]) === "answer.completed",
+          String(statement.params[3]) === "answer.completed",
       ),
     ).toBe(false);
     await discardHub.end(discarded.id, "user_1", false);
     expect(
       discardStore.statements.some((statement) =>
-        statement.sql.includes("DELETE FROM session_events"),
+        statement.sql.includes("UPDATE session_events SET deleted_at"),
       ),
     ).toBe(true);
   });
@@ -379,8 +382,8 @@ describe("session hub", () => {
   });
 
   test("does not retain raw audio unless recording was enabled", async () => {
-    const saved: string[] = [];
-    const deleted: string[] = [];
+    const saved: number[] = [];
+    const deleted: number[] = [];
     const hub = new SessionHub(
       null,
       () => new FakeProvider(),
@@ -462,8 +465,9 @@ describe("session hub", () => {
         if (sql.includes("FROM sessions")) {
           return [
             {
-              id: "draft_1",
-              user_id: "user_1",
+              id: 1,
+              user_id: 1,
+              auth_subject: "user_1",
               mode: "meeting",
               history: "save",
               name: "Weekly sync",
@@ -472,7 +476,7 @@ describe("session hub", () => {
               reading_language: "en",
               answer_language: "en",
               translation_mode: "off",
-              knowledge_source_ids: ["src_1"],
+              knowledge_source_ids: [1],
               record_audio: false,
               proceed_without_failed: false,
               proceed_without_context: false,
@@ -494,9 +498,9 @@ describe("session hub", () => {
     await hub.hydrateDrafts();
     const drafts = hub.listDrafts("user_1");
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]?.id).toBe("draft_1");
+    expect(drafts[0]?.id).toBe(1);
     expect(drafts[0]?.config.name).toBe("Weekly sync");
-    expect(drafts[0]?.config.knowledgeSourceIds).toEqual(["src_1"]);
+    expect(drafts[0]?.config.knowledgeSourceIds).toEqual([1]);
     expect(drafts[0]?.status).toBe("idle");
     expect(hub.listDrafts("user_2")).toEqual([]);
   });

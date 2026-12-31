@@ -21,8 +21,8 @@ type Route =
   | { name: "signin" }
   | { name: "home" }
   | { name: "live"; session: SessionSummary }
-  | { name: "prep"; draftId?: string }
-  | { name: "history"; sessionId?: string };
+  | { name: "prep"; draftId?: number }
+  | { name: "history"; sessionId?: number };
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: "boot" });

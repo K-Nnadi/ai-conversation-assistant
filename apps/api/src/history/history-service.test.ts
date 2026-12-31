@@ -4,7 +4,7 @@ import { MemoryHistoryStore } from "./history-store";
 import type { HistoryDetail } from "./types";
 
 function session(
-  overrides: Partial<HistoryDetail> & { id: string; userId?: string },
+  overrides: Partial<HistoryDetail> & { id: number; userId?: string },
 ): HistoryDetail & { userId: string; retainHistory: boolean } {
   return {
     userId: "user_1",
@@ -43,7 +43,7 @@ describe("session history", () => {
     const store = new MemoryHistoryStore();
     store.seed(
       session({
-        id: "sess_a",
+        id: 1,
         name: "Payments interview",
         transcript: [{ segmentId: "1", text: "How do retries work?", startedAtMs: 0 }],
         questions: [{ questionId: "q1", text: "How do retries work?", manual: false }],
@@ -51,7 +51,7 @@ describe("session history", () => {
     );
     store.seed(
       session({
-        id: "sess_b",
+        id: 2,
         name: "Design review",
         mode: "meeting",
         durationMs: 5 * 60 * 1000,
@@ -63,30 +63,30 @@ describe("session history", () => {
     const history = new HistoryService(store);
 
     const search = await history.list("user_1", { q: "retries" });
-    expect(search.map((item) => item.id)).toEqual(["sess_a"]);
+    expect(search.map((item) => item.id)).toEqual([1]);
 
     const byQuestion = await history.list("user_1", { q: "dashboard" });
-    expect(byQuestion.map((item) => item.id)).toEqual(["sess_b"]);
+    expect(byQuestion.map((item) => item.id)).toEqual([2]);
 
     const filtered = await history.list("user_1", { mode: "meeting" });
-    expect(filtered.map((item) => item.id)).toEqual(["sess_b"]);
+    expect(filtered.map((item) => item.id)).toEqual([2]);
 
     const recorded = await history.list("user_1", { recording: "recorded" });
-    expect(recorded.map((item) => item.id)).toEqual(["sess_b"]);
+    expect(recorded.map((item) => item.id)).toEqual([2]);
 
     const byDuration = await history.list("user_1", { sort: "duration" });
-    expect(byDuration.map((item) => item.id)).toEqual(["sess_a", "sess_b"]);
+    expect(byDuration.map((item) => item.id)).toEqual([1, 2]);
   });
 
   test("renames, exports, and deletes a session", async () => {
     const store = new MemoryHistoryStore();
-    store.seed(session({ id: "sess_a", name: "Old name" }));
+    store.seed(session({ id: 1, name: "Old name" }));
     const history = new HistoryService(store);
 
-    const renamed = await history.rename("user_1", "sess_a", "New name");
+    const renamed = await history.rename("user_1", 1, "New name");
     expect(renamed.name).toBe("New name");
 
-    const exported = await history.export("user_1", "sess_a");
+    const exported = await history.export("user_1", 1);
     expect(exported.name).toBe("New name");
     expect(exported.translations).toEqual([]);
     expect(exported.summary).toBeNull();
@@ -94,25 +94,25 @@ describe("session history", () => {
     expect(exported.unansweredQuestions).toEqual([]);
     expect(exported.followUps).toEqual([]);
 
-    await history.delete("user_1", "sess_a");
-    await expect(history.get("user_1", "sess_a")).rejects.toThrow("Session not found");
+    await history.delete("user_1", 1);
+    await expect(history.get("user_1", 1)).rejects.toThrow("Session not found");
   });
 
   test("does not return audio unless recording was enabled", async () => {
     const store = new MemoryHistoryStore();
-    store.seed(session({ id: "sess_a", recordAudio: false }));
-    await store.saveRecording("sess_a", "audio/wav", new Uint8Array([1, 2, 3]));
+    store.seed(session({ id: 1, recordAudio: false }));
+    await store.saveRecording(1, "audio/wav", new Uint8Array([1, 2, 3]));
     const history = new HistoryService(store);
-    await expect(history.recording("user_1", "sess_a")).rejects.toThrow(
+    await expect(history.recording("user_1", 1)).rejects.toThrow(
       "Recording was not enabled",
     );
   });
 
   test("reports a missing recording when recording was enabled", async () => {
     const store = new MemoryHistoryStore();
-    store.seed(session({ id: "sess_a", recordAudio: true, hasRecording: false }));
+    store.seed(session({ id: 1, recordAudio: true, hasRecording: false }));
     const history = new HistoryService(store);
-    await expect(history.recording("user_1", "sess_a")).rejects.toThrow(
+    await expect(history.recording("user_1", 1)).rejects.toThrow(
       "No recording is available",
     );
   });
@@ -121,28 +121,28 @@ describe("session history", () => {
     const store = new MemoryHistoryStore();
     store.seed(
       session({
-        id: "sess_a",
+        id: 1,
         recordAudio: true,
         hasRecording: true,
         transcript: [{ segmentId: "1", text: "Keep this line", startedAtMs: 0 }],
       }),
     );
-    await store.saveRecording("sess_a", "audio/wav", new Uint8Array([1, 2, 3]));
+    await store.saveRecording(1, "audio/wav", new Uint8Array([1, 2, 3]));
     const history = new HistoryService(store);
-    await history.deleteRecordingForUser("user_1", "sess_a");
-    const detail = await history.get("user_1", "sess_a");
+    await history.deleteRecordingForUser("user_1", 1);
+    const detail = await history.get("user_1", 1);
     expect(detail.hasRecording).toBe(false);
     expect(detail.transcript[0]?.text).toBe("Keep this line");
   });
 
   test("hides another user's session", async () => {
     const store = new MemoryHistoryStore();
-    store.seed(session({ id: "sess_a", userId: "user_1" }));
+    store.seed(session({ id: 1, userId: "user_1" }));
     const history = new HistoryService(store);
-    await expect(history.get("user_2", "sess_a")).rejects.toThrow("Session not found");
-    await expect(history.rename("user_2", "sess_a", "Nope")).rejects.toThrow(
+    await expect(history.get("user_2", 1)).rejects.toThrow("Session not found");
+    await expect(history.rename("user_2", 1, "Nope")).rejects.toThrow(
       "Session not found",
     );
-    await expect(history.delete("user_2", "sess_a")).rejects.toThrow("Session not found");
+    await expect(history.delete("user_2", 1)).rejects.toThrow("Session not found");
   });
 });

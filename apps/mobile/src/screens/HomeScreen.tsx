@@ -12,7 +12,7 @@ import { styles } from "../theme";
 interface HomeScreenProps {
   user: AuthUser;
   onFollow: (session: SessionSummary) => void;
-  onPrepare: (draftId?: string) => void;
+  onPrepare: (draftId?: number) => void;
   onHistory: () => void;
   onSignOut: () => void;
 }

@@ -6,7 +6,7 @@ import {
 } from "./events";
 
 const started = {
-  sessionId: "sess_1",
+  sessionId: 1,
   eventId: "evt_1",
   sequence: 1,
   serverTimestamp: "2026-12-30T01:00:00.000Z",

@@ -12,7 +12,7 @@ function envelope(
   eventId = `evt_${sequence}`,
 ): SessionEventEnvelope {
   return {
-    sessionId: "sess_1",
+    sessionId: 1,
     eventId,
     sequence,
     serverTimestamp: "2026-12-31T00:00:00.000Z",

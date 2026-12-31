@@ -17,7 +17,7 @@ import { colors, styles } from "../theme";
 interface LiveScreenProps {
   session: SessionSummary;
   onBack: () => void;
-  onReviewHistory: (sessionId: string) => void;
+  onReviewHistory: (sessionId: number) => void;
 }
 
 export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps) {

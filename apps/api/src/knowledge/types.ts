@@ -4,7 +4,7 @@ import type {
 } from "@conversation-assistant/shared";
 
 export interface KnowledgeSourceRecord {
-  id: string;
+  id: number;
   userId: string;
   kind: KnowledgeSourceKind;
   title: string;
@@ -24,8 +24,8 @@ export interface KnowledgeSourceRecord {
 }
 
 export interface KnowledgeSourceVersion {
-  id: string;
-  sourceId: string;
+  id: number;
+  sourceId: number;
   version: number;
   checksum: string;
   extractedText: string;
@@ -36,7 +36,7 @@ export interface KnowledgeSourceVersion {
 }
 
 export interface KnowledgeChunkRecord {
-  sourceId: string;
+  sourceId: number;
   title: string;
   sourceUrl: string | null;
   version: number;
@@ -44,14 +44,14 @@ export interface KnowledgeChunkRecord {
 }
 
 export interface KnowledgeHit {
-  sourceId: string;
+  sourceId: number;
   title: string;
   url: string | null;
   excerpt: string;
 }
 
 export interface PublicKnowledgeSource {
-  id: string;
+  id: number;
   kind: KnowledgeSourceKind;
   title: string;
   originalFilename: string | null;

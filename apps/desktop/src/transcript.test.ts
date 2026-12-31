@@ -7,7 +7,7 @@ function event(
   payload: SessionEventEnvelope["payload"],
 ): SessionEventEnvelope {
   return {
-    sessionId: "sess_1",
+    sessionId: 1,
     eventId: `evt_${sequence}`,
     sequence,
     serverTimestamp: "2026-12-31T00:00:00.000Z",

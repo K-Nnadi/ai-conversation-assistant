@@ -63,7 +63,7 @@ export function PreparePanel({
   dropDisabledRef.current = disabled || busy;
   dropBusyRef.current = busy;
 
-  async function ensureDraft(next: PrepState = prep): Promise<string> {
+  async function ensureDraft(next: PrepState = prep): Promise<number> {
     if (next.draftId) {
       try {
         await updateDraft(next.draftId, draftBody(next));
@@ -97,7 +97,7 @@ export function PreparePanel({
     return created.id;
   }
 
-  async function refresh(draftId: string | null) {
+  async function refresh(draftId: number | null) {
     const listed = await listKnowledge();
     setLibrary(listed.sources);
     if (!draftId) {

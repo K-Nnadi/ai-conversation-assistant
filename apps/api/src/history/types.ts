@@ -1,5 +1,5 @@
 export interface HistoryListItem {
-  id: string;
+  id: number;
   name: string;
   description: string;
   mode: string;
@@ -25,7 +25,7 @@ export interface HistoryQuestion {
 }
 
 export interface HistorySourceRef {
-  sourceId: string;
+  sourceId: number;
   title: string;
   url: string | null;
   excerpt: string;
@@ -46,7 +46,7 @@ export interface HistoryTranslation {
 }
 
 export interface HistoryAttachedSource {
-  id: string;
+  id: number;
   title: string;
   kind: string;
   sourceUrl: string | null;

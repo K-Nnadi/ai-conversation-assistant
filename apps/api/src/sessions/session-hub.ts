@@ -28,8 +28,10 @@ import {
 } from "@conversation-assistant/shared";
 import { randomUUID } from "node:crypto";
 import type { DataSource } from "typeorm";
+import type { EntityId } from "../db/ids";
 import {
   discardHistory,
+  insertSession,
   persistEvent,
   persistReview,
   persistSession,
@@ -50,34 +52,34 @@ export interface SessionHubHooks {
   knowledge?: {
     assertReady(
       userId: string,
-      sourceIds: string[],
+      sourceIds: EntityId[],
       proceedWithoutFailed?: boolean,
     ): Promise<void>;
-    retrieve(userId: string, sourceIds: string[], query: string): Promise<string[]>;
+    retrieve(userId: string, sourceIds: EntityId[], query: string): Promise<string[]>;
     retrieveHits?(
       userId: string,
-      sourceIds: string[],
+      sourceIds: EntityId[],
       query: string,
     ): Promise<KnowledgeHit[]>;
     freezeVersions?(
       userId: string,
-      sessionId: string,
-      sourceIds: string[],
+      sessionId: EntityId,
+      sourceIds: EntityId[],
     ): Promise<void>;
   };
   history?: {
     saveRecording(
-      sessionId: string,
+      sessionId: EntityId,
       mimeType: string,
       bytes: Uint8Array,
     ): Promise<void>;
-    deleteRecording(sessionId: string): Promise<void>;
+    deleteRecording(sessionId: EntityId): Promise<void>;
     saveSummary(
-      sessionId: string,
+      sessionId: EntityId,
       summary: { status: string; text: string | null; error: string | null },
     ): Promise<void>;
     saveReview?(
-      sessionId: string,
+      sessionId: EntityId,
       review: {
         unansweredQuestions: string[];
         followUps: string[];
@@ -89,7 +91,7 @@ export interface SessionHubHooks {
 }
 
 export interface LiveSession {
-  id: string;
+  id: EntityId;
   userId: string;
   status: SessionStatus;
   lifecycle: SessionLifecycle;
@@ -132,7 +134,8 @@ interface RuntimeSession extends LiveSession {
 }
 
 export class SessionHub {
-  private readonly sessions = new Map<string, RuntimeSession>();
+  private readonly sessions = new Map<EntityId, RuntimeSession>();
+  private nextSessionId = 1;
 
   constructor(
     private readonly dataSource: DataSource | null,
@@ -154,8 +157,24 @@ export class SessionHub {
       ...parsed,
       name: resolveSessionName(parsed.name, parsed.mode),
     };
+    await this.persistUser(userId, displayName);
+    const id = this.dataSource
+      ? await insertSession(
+          this.dataSource,
+          {
+            userId,
+            displayName,
+            status: "idle",
+            lifecycle: "draft",
+            config,
+            startedAt: null,
+            endedAt: null,
+          },
+          config.history === "save",
+        )
+      : this.nextSessionId++;
     const session: RuntimeSession = {
-      id: randomUUID(),
+      id,
       userId,
       status: "idle",
       lifecycle: "draft",
@@ -168,7 +187,7 @@ export class SessionHub {
       answerTokens: 0,
       entitlementMs: 0,
       lastAudioSequence: 0,
-      log: new SessionEventLog(""),
+      log: new SessionEventLog(id),
       listeners: new Set(),
       transcription: null,
       lastUsageEmitMs: 0,
@@ -179,14 +198,11 @@ export class SessionHub {
       recordedChunks: [],
       recordedBytes: 0,
     };
-    session.log = new SessionEventLog(session.id);
     this.sessions.set(session.id, session);
-    await this.persistUser(userId, displayName);
-    await this.persistSession(session);
     return this.publicSession(session);
   }
 
-  getSession(sessionId: string, userId: string): LiveSession {
+  getSession(sessionId: EntityId, userId: string): LiveSession {
     return this.publicSession(this.requireOwned(sessionId, userId));
   }
 
@@ -215,12 +231,15 @@ export class SessionHub {
       return;
     }
     const rows = (await this.dataSource.query(
-      `SELECT * FROM sessions
-        WHERE lifecycle IN ('draft', 'ready')
-          AND ended_at IS NULL`,
+      `SELECT s.*, u.auth_subject
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+        WHERE s.lifecycle IN ('draft', 'ready')
+          AND s.ended_at IS NULL
+          AND s.deleted_at IS NULL`,
     )) as Array<Record<string, unknown>>;
     for (const row of rows) {
-      const id = String(row.id);
+      const id = Number(row.id);
       if (this.sessions.has(id)) {
         continue;
       }
@@ -244,7 +263,7 @@ export class SessionHub {
         });
         const session: RuntimeSession = {
           id,
-          userId: String(row.user_id),
+          userId: String(row.auth_subject ?? row.user_id),
           status: "idle",
           lifecycle: (row.lifecycle as SessionLifecycle) ?? "draft",
           config,
@@ -275,7 +294,7 @@ export class SessionHub {
   }
 
   async updateDraft(
-    sessionId: string,
+    sessionId: EntityId,
     userId: string,
     rawPatch: unknown,
   ): Promise<LiveSession> {
@@ -299,12 +318,12 @@ export class SessionHub {
     return this.publicSession(session);
   }
 
-  async readiness(sessionId: string, userId: string): Promise<SessionReadiness> {
+  async readiness(sessionId: EntityId, userId: string): Promise<SessionReadiness> {
     const session = this.requireOwned(sessionId, userId);
     return this.buildReadiness(session);
   }
 
-  async markReady(sessionId: string, userId: string): Promise<LiveSession> {
+  async markReady(sessionId: EntityId, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     const readiness = await this.buildReadiness(session);
     if (!readiness.ready) {
@@ -319,7 +338,7 @@ export class SessionHub {
   }
 
   async start(
-    sessionId: string,
+    sessionId: EntityId,
     userId: string,
     rawStart: unknown = {},
   ): Promise<LiveSession> {
@@ -404,7 +423,7 @@ export class SessionHub {
     return this.publicSession(session);
   }
 
-  async pause(sessionId: string, userId: string): Promise<LiveSession> {
+  async pause(sessionId: EntityId, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     session.status = transitionSession(session.status, "paused");
     session.lifecycle = "paused";
@@ -414,7 +433,7 @@ export class SessionHub {
     return this.publicSession(session);
   }
 
-  async resume(sessionId: string, userId: string): Promise<LiveSession> {
+  async resume(sessionId: EntityId, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     await this.entitlements.assertCanStart(session.userId);
     session.status = transitionSession(session.status, "capturing");
@@ -424,7 +443,7 @@ export class SessionHub {
     return this.publicSession(session);
   }
 
-  async requestReply(sessionId: string, userId: string): Promise<LiveSession> {
+  async requestReply(sessionId: EntityId, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     if (session.status !== "capturing") {
       throw new Error("Replies can only be generated while the session is capturing");
@@ -438,7 +457,7 @@ export class SessionHub {
   }
 
   async end(
-    sessionId: string,
+    sessionId: EntityId,
     userId: string,
     retainHistory = sessionRetain(this.sessions.get(sessionId)?.config),
   ): Promise<LiveSession> {
@@ -479,7 +498,7 @@ export class SessionHub {
   }
 
   subscribe(
-    sessionId: string,
+    sessionId: EntityId,
     userId: string,
     listener: Listener,
   ): () => void {
@@ -491,7 +510,7 @@ export class SessionHub {
   }
 
   replay(
-    sessionId: string,
+    sessionId: EntityId,
     userId: string,
     lastAcknowledgedSequence: number,
   ): SessionEventEnvelope[] {
@@ -500,7 +519,7 @@ export class SessionHub {
   }
 
   async ingestAudio(
-    sessionId: string,
+    sessionId: EntityId,
     userId: string,
     sequence: number,
     payload: string,
@@ -773,7 +792,7 @@ export class SessionHub {
     }
   }
 
-  private requireOwned(sessionId: string, userId: string): RuntimeSession {
+  private requireOwned(sessionId: EntityId, userId: string): RuntimeSession {
     const session = this.sessions.get(sessionId);
     if (!session || session.userId !== userId) {
       throw new Error("Session not found");
@@ -931,7 +950,7 @@ export class SessionHub {
     );
   }
 
-  private async discardHistory(sessionId: string): Promise<void> {
+  private async discardHistory(sessionId: EntityId): Promise<void> {
     if (this.hooks.history) {
       await this.hooks.history.deleteRecording(sessionId);
     }
@@ -1060,7 +1079,9 @@ function parseJsonValue(value: unknown): unknown {
   }
 }
 
-function parseIdList(value: unknown): string[] {
+function parseIdList(value: unknown): number[] {
   const parsed = parseJsonValue(value);
-  return Array.isArray(parsed) ? parsed.map(String) : [];
+  return Array.isArray(parsed)
+    ? parsed.map((entry) => Number(entry)).filter((entry) => Number.isInteger(entry) && entry > 0)
+    : [];
 }

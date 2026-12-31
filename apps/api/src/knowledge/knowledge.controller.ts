@@ -8,6 +8,7 @@ import {
   Post,
 } from "@nestjs/common";
 import { requireUser, toHttpError } from "../auth/require-user";
+import { parseEntityId, parseEntityIdList } from "../db/ids";
 import { KnowledgeService } from "./knowledge-service";
 
 @Controller("/v1/knowledge")
@@ -53,12 +54,15 @@ export class KnowledgeController {
   @Post("/index")
   async indexMany(
     @Headers("authorization") authorization: string | undefined,
-    @Body() body: { ids?: string[] },
+    @Body() body: { ids?: Array<string | number> },
   ) {
     try {
       const user = requireUser(authorization);
       return {
-        sources: await this.knowledge.indexMany(user.id, body?.ids ?? []),
+        sources: await this.knowledge.indexMany(
+          user.id,
+          parseEntityIdList(body?.ids ?? []),
+        ),
       };
     } catch (error) {
       throw toHttpError(error);
@@ -72,7 +76,7 @@ export class KnowledgeController {
   ) {
     try {
       const user = requireUser(authorization);
-      return await this.knowledge.index(user.id, id);
+      return await this.knowledge.index(user.id, parseEntityId(id));
     } catch (error) {
       throw toHttpError(error);
     }
@@ -85,7 +89,7 @@ export class KnowledgeController {
   ) {
     try {
       const user = requireUser(authorization);
-      await this.knowledge.remove(user.id, id);
+      await this.knowledge.remove(user.id, parseEntityId(id));
       return { ok: true };
     } catch (error) {
       throw toHttpError(error);

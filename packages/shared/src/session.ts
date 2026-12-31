@@ -49,7 +49,7 @@ export const sessionConfigSchema = z.object({
   readingLanguage: z.string().min(2).default("en"),
   answerLanguage: z.string().min(2).default("en"),
   translationMode: z.enum(["off", "questions", "full"]).default("off"),
-  knowledgeSourceIds: z.array(z.string()).default([]),
+  knowledgeSourceIds: z.array(z.coerce.number().int().positive()).default([]),
   recordAudio: z.boolean().default(false),
   proceedWithoutFailedSources: z.boolean().default(false),
   proceedWithoutContext: z.boolean().default(false),

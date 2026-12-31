@@ -36,6 +36,12 @@ Working name: `conversation-assistant`. The product brand is still undecided.
 - **Active-session discovery:** `GET /v1/sessions?lifecycle=live` returns only the signed-in user's capturing or paused sessions.
 - **No provider keys on the phone:** Transcription, answers, and translation stay on the API.
 
+## Confirmed for persistence
+
+- **BaseDbEntity:** Every persisted table uses the iWatchFootball base shape: numeric incremental `id`, `createdAt`, `updatedAt`, `deletedAt`, and `metadata`.
+- **External identifiers:** Login subjects and Stripe event IDs stay unique lookup columns. They are also stored under `metadata.providers`.
+- **Soft delete:** Deletes set `deletedAt` rather than removing the row.
+
 ## Deferred
 
 Transcription models, translation providers, retrieval strategy, session retention defaults, device pairing, Premium, RevenueCat, standalone mobile microphone capture, and brand/domain choices remain open.

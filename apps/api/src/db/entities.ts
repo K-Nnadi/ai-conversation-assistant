@@ -1,30 +1,20 @@
 import "reflect-metadata";
-import {
-  Column,
-  CreateDateColumn,
-  Entity,
-  PrimaryColumn,
-} from "typeorm";
+import { Column, Entity } from "typeorm";
+import { BaseDbEntity } from "./base-db.entity";
 
 @Entity({ name: "users" })
-export class UserEntity {
-  @PrimaryColumn("text")
-  id!: string;
+export class UserEntity extends BaseDbEntity {
+  @Column({ name: "auth_subject", type: "text", unique: true })
+  authSubject!: string;
 
   @Column({ name: "display_name", type: "text" })
   displayName!: string;
-
-  @CreateDateColumn({ name: "created_at", type: "timestamptz" })
-  createdAt!: Date;
 }
 
 @Entity({ name: "sessions" })
-export class SessionEntity {
-  @PrimaryColumn("text")
-  id!: string;
-
-  @Column({ name: "user_id", type: "text" })
-  userId!: string;
+export class SessionEntity extends BaseDbEntity {
+  @Column({ name: "user_id", type: "int" })
+  userId!: number;
 
   @Column({ type: "text" })
   status!: string;
@@ -38,14 +28,11 @@ export class SessionEntity {
   @Column({ name: "source_language", type: "text" })
   sourceLanguage!: string;
 
-  @Column({ name: "capture_consent", type: "jsonb" })
-  captureConsent!: Record<string, unknown>;
+  @Column({ name: "capture_consent", type: "jsonb", nullable: true })
+  captureConsent!: Record<string, unknown> | null;
 
   @Column({ name: "retain_history", type: "boolean" })
   retainHistory!: boolean;
-
-  @CreateDateColumn({ name: "created_at", type: "timestamptz" })
-  createdAt!: Date;
 
   @Column({ name: "started_at", type: "timestamptz", nullable: true })
   startedAt!: Date | null;
@@ -64,12 +51,9 @@ export class SessionEntity {
 }
 
 @Entity({ name: "session_events" })
-export class SessionEventEntity {
-  @PrimaryColumn("text")
-  id!: string;
-
-  @Column({ name: "session_id", type: "text" })
-  sessionId!: string;
+export class SessionEventEntity extends BaseDbEntity {
+  @Column({ name: "session_id", type: "int" })
+  sessionId!: number;
 
   @Column({ name: "event_id", type: "text" })
   eventId!: string;
@@ -88,12 +72,9 @@ export class SessionEventEntity {
 }
 
 @Entity({ name: "transcript_segments" })
-export class TranscriptSegmentEntity {
-  @PrimaryColumn("text")
-  id!: string;
-
-  @Column({ name: "session_id", type: "text" })
-  sessionId!: string;
+export class TranscriptSegmentEntity extends BaseDbEntity {
+  @Column({ name: "session_id", type: "int" })
+  sessionId!: number;
 
   @Column({ name: "segment_id", type: "text" })
   segmentId!: string;
@@ -115,12 +96,9 @@ export class TranscriptSegmentEntity {
 }
 
 @Entity({ name: "usage_records" })
-export class UsageRecordEntity {
-  @PrimaryColumn("text")
-  id!: string;
-
-  @Column({ name: "session_id", type: "text" })
-  sessionId!: string;
+export class UsageRecordEntity extends BaseDbEntity {
+  @Column({ name: "session_id", type: "int" })
+  sessionId!: number;
 
   @Column({ name: "audio_ms", type: "int" })
   audioMs!: number;
@@ -131,17 +109,92 @@ export class UsageRecordEntity {
   @Column({ name: "answer_tokens", type: "int" })
   answerTokens!: number;
 
-  @Column({ name: "user_id", type: "text", nullable: true })
-  userId!: string | null;
+  @Column({ name: "user_id", type: "int", nullable: true })
+  userId!: number | null;
 
   @Column({ name: "entitlement_ms", type: "int" })
   entitlementMs!: number;
 }
 
+@Entity({ name: "knowledge_sources" })
+export class KnowledgeSourceEntity extends BaseDbEntity {
+  @Column({ name: "user_id", type: "int" })
+  userId!: number;
+
+  @Column({ type: "text" })
+  kind!: string;
+
+  @Column({ type: "text" })
+  title!: string;
+
+  @Column({ type: "text" })
+  status!: string;
+}
+
+@Entity({ name: "knowledge_chunks" })
+export class KnowledgeChunkEntity extends BaseDbEntity {
+  @Column({ name: "source_id", type: "int" })
+  sourceId!: number;
+
+  @Column({ name: "chunk_index", type: "int" })
+  chunkIndex!: number;
+
+  @Column({ type: "text" })
+  text!: string;
+}
+
+@Entity({ name: "knowledge_source_versions" })
+export class KnowledgeSourceVersionEntity extends BaseDbEntity {
+  @Column({ name: "source_id", type: "int" })
+  sourceId!: number;
+
+  @Column({ type: "int" })
+  version!: number;
+
+  @Column({ type: "text" })
+  checksum!: string;
+
+  @Column({ type: "text" })
+  title!: string;
+}
+
+@Entity({ name: "session_knowledge_sources" })
+export class SessionKnowledgeSourceEntity extends BaseDbEntity {
+  @Column({ name: "session_id", type: "int" })
+  sessionId!: number;
+
+  @Column({ name: "source_id", type: "int" })
+  sourceId!: number;
+
+  @Column({ name: "version_id", type: "int", nullable: true })
+  versionId!: number | null;
+}
+
+@Entity({ name: "translations" })
+export class TranslationEntity extends BaseDbEntity {
+  @Column({ name: "session_id", type: "int" })
+  sessionId!: number;
+
+  @Column({ type: "text" })
+  text!: string;
+}
+
+@Entity({ name: "session_recordings" })
+export class SessionRecordingEntity extends BaseDbEntity {
+  @Column({ name: "session_id", type: "int", unique: true })
+  sessionId!: number;
+
+  @Column({ name: "mime_type", type: "text" })
+  mimeType!: string;
+
+  @Column({ name: "byte_size", type: "int" })
+  byteSize!: number;
+}
+
 @Entity({ name: "entitlements" })
-export class EntitlementEntity {
-  @PrimaryColumn({ name: "user_id", type: "text" })
-  userId!: string;
+export class EntitlementEntity extends BaseDbEntity {
+  @Column({ name: "user_id", type: "int", unique: true })
+  userId!: number;
 
   @Column({ type: "text" })
   plan!: string;
@@ -160,9 +213,9 @@ export class EntitlementEntity {
 }
 
 @Entity({ name: "billing_events" })
-export class BillingEventEntity {
-  @PrimaryColumn("text")
-  id!: string;
+export class BillingEventEntity extends BaseDbEntity {
+  @Column({ name: "stripe_event_id", type: "text", unique: true })
+  stripeEventId!: string;
 
   @Column({ type: "text" })
   type!: string;

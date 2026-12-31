@@ -24,7 +24,7 @@ export interface CompanionSocket {
 
 export interface CompanionClientOptions {
   token: string;
-  sessionId: string;
+  sessionId: number;
   lastSequence?: number;
   createSocket?: (url: string) => CompanionSocket;
   onEvent: (event: SessionEventEnvelope) => void;
@@ -37,7 +37,7 @@ const OPEN = 1;
 
 export class CompanionClient {
   private token: string;
-  private sessionId: string;
+  private sessionId: number;
   private lastSequence: number;
   private socket: CompanionSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -107,7 +107,7 @@ export class CompanionClient {
     previous?.close();
     const url = new URL(websocketUrl());
     url.searchParams.set("token", this.token);
-    url.searchParams.set("sessionId", this.sessionId);
+    url.searchParams.set("sessionId", String(this.sessionId));
     url.searchParams.set(
       "lastAcknowledgedSequence",
       String(this.lastSequence),

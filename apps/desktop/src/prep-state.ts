@@ -1,7 +1,7 @@
 import type { SessionMode } from "@conversation-assistant/shared";
 
 export interface PrepState {
-  draftId: string | null;
+  draftId: number | null;
   name: string;
   description: string;
   mode: SessionMode;
@@ -9,7 +9,7 @@ export interface PrepState {
   readingLanguage: string;
   answerLanguage: string;
   translationMode: "off" | "questions" | "full";
-  selectedSourceIds: string[];
+  selectedSourceIds: number[];
   recordAudio: boolean;
   saveHistory: boolean;
   proceedWithoutFailedSources: boolean;
@@ -42,7 +42,10 @@ export function loadPrepState(): PrepState {
     }
     const parsed = JSON.parse(raw) as Partial<PrepState>;
     return {
-      draftId: typeof parsed.draftId === "string" ? parsed.draftId : null,
+      draftId:
+        typeof parsed.draftId === "number" && Number.isInteger(parsed.draftId)
+          ? parsed.draftId
+          : null,
       name: typeof parsed.name === "string" ? parsed.name : "",
       description: typeof parsed.description === "string" ? parsed.description : "",
       mode: parsed.mode ?? "technical_qa",
@@ -54,7 +57,9 @@ export function loadPrepState(): PrepState {
         typeof parsed.answerLanguage === "string" ? parsed.answerLanguage : "en",
       translationMode: parsed.translationMode ?? "off",
       selectedSourceIds: Array.isArray(parsed.selectedSourceIds)
-        ? parsed.selectedSourceIds.filter((id) => typeof id === "string")
+        ? parsed.selectedSourceIds.filter(
+            (id) => typeof id === "number" && Number.isInteger(id),
+          )
         : [],
       recordAudio: parsed.recordAudio === true,
       saveHistory: parsed.saveHistory === true,

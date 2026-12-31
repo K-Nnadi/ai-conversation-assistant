@@ -57,7 +57,7 @@ export function HistoryPanel() {
     };
   }, [audioUrl]);
 
-  async function openSession(id: string) {
+  async function openSession(id: number) {
     setBusy(true);
     setError(null);
     setNotice(null);

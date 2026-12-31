@@ -1,5 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { DataSource } from "typeorm";
+import { persistUser, resolveUserId } from "../db/persist";
+import type { EntityId } from "../db/ids";
 import type {
   KnowledgeChunkRecord,
   KnowledgeSourceRecord,
@@ -8,15 +10,15 @@ import type {
 
 export interface KnowledgeStore {
   list(userId: string): Promise<KnowledgeSourceRecord[]>;
-  get(userId: string, id: string): Promise<KnowledgeSourceRecord | null>;
+  get(userId: string, id: EntityId): Promise<KnowledgeSourceRecord | null>;
   count(userId: string): Promise<number>;
-  save(source: KnowledgeSourceRecord): Promise<void>;
-  delete(userId: string, id: string): Promise<boolean>;
-  replaceChunks(sourceId: string, chunks: string[]): Promise<void>;
-  listChunks(userId: string, sourceIds: string[]): Promise<KnowledgeChunkRecord[]>;
-  saveVersion(version: KnowledgeSourceVersion): Promise<void>;
-  latestVersion(sourceId: string): Promise<KnowledgeSourceVersion | null>;
-  getVersion(versionId: string): Promise<KnowledgeSourceVersion | null>;
+  save(source: KnowledgeSourceRecord): Promise<KnowledgeSourceRecord>;
+  delete(userId: string, id: EntityId): Promise<boolean>;
+  replaceChunks(sourceId: EntityId, chunks: string[]): Promise<void>;
+  listChunks(userId: string, sourceIds: EntityId[]): Promise<KnowledgeChunkRecord[]>;
+  saveVersion(version: KnowledgeSourceVersion): Promise<KnowledgeSourceVersion>;
+  latestVersion(sourceId: EntityId): Promise<KnowledgeSourceVersion | null>;
+  getVersion(versionId: EntityId): Promise<KnowledgeSourceVersion | null>;
 }
 
 export function checksumText(text: string): string {
@@ -24,9 +26,11 @@ export function checksumText(text: string): string {
 }
 
 export class MemoryKnowledgeStore implements KnowledgeStore {
-  private readonly sources = new Map<string, KnowledgeSourceRecord>();
-  private readonly chunks = new Map<string, string[]>();
-  private readonly versions = new Map<string, KnowledgeSourceVersion>();
+  private nextSourceId = 1;
+  private nextVersionId = 1;
+  private readonly sources = new Map<EntityId, KnowledgeSourceRecord>();
+  private readonly chunks = new Map<EntityId, string[]>();
+  private readonly versions = new Map<EntityId, KnowledgeSourceVersion>();
 
   async list(userId: string): Promise<KnowledgeSourceRecord[]> {
     return [...this.sources.values()]
@@ -34,7 +38,7 @@ export class MemoryKnowledgeStore implements KnowledgeStore {
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
-  async get(userId: string, id: string): Promise<KnowledgeSourceRecord | null> {
+  async get(userId: string, id: EntityId): Promise<KnowledgeSourceRecord | null> {
     const source = this.sources.get(id);
     if (!source || source.userId !== userId) {
       return null;
@@ -47,11 +51,16 @@ export class MemoryKnowledgeStore implements KnowledgeStore {
       .length;
   }
 
-  async save(source: KnowledgeSourceRecord): Promise<void> {
-    this.sources.set(source.id, { ...source });
+  async save(source: KnowledgeSourceRecord): Promise<KnowledgeSourceRecord> {
+    const stored = {
+      ...source,
+      id: source.id > 0 ? source.id : this.nextSourceId++,
+    };
+    this.sources.set(stored.id, stored);
+    return stored;
   }
 
-  async delete(userId: string, id: string): Promise<boolean> {
+  async delete(userId: string, id: EntityId): Promise<boolean> {
     const source = await this.get(userId, id);
     if (!source) {
       return false;
@@ -66,13 +75,13 @@ export class MemoryKnowledgeStore implements KnowledgeStore {
     return true;
   }
 
-  async replaceChunks(sourceId: string, chunks: string[]): Promise<void> {
+  async replaceChunks(sourceId: EntityId, chunks: string[]): Promise<void> {
     this.chunks.set(sourceId, [...chunks]);
   }
 
   async listChunks(
     userId: string,
-    sourceIds: string[],
+    sourceIds: EntityId[],
   ): Promise<KnowledgeChunkRecord[]> {
     const chunks: KnowledgeChunkRecord[] = [];
     for (const sourceId of sourceIds) {
@@ -93,11 +102,18 @@ export class MemoryKnowledgeStore implements KnowledgeStore {
     return chunks;
   }
 
-  async saveVersion(version: KnowledgeSourceVersion): Promise<void> {
-    this.versions.set(version.id, { ...version });
+  async saveVersion(
+    version: KnowledgeSourceVersion,
+  ): Promise<KnowledgeSourceVersion> {
+    const stored = {
+      ...version,
+      id: version.id > 0 ? version.id : this.nextVersionId++,
+    };
+    this.versions.set(stored.id, stored);
+    return stored;
   }
 
-  async latestVersion(sourceId: string): Promise<KnowledgeSourceVersion | null> {
+  async latestVersion(sourceId: EntityId): Promise<KnowledgeSourceVersion | null> {
     return (
       [...this.versions.values()]
         .filter((version) => version.sourceId === sourceId)
@@ -105,7 +121,7 @@ export class MemoryKnowledgeStore implements KnowledgeStore {
     );
   }
 
-  async getVersion(versionId: string): Promise<KnowledgeSourceVersion | null> {
+  async getVersion(versionId: EntityId): Promise<KnowledgeSourceVersion | null> {
     return this.versions.get(versionId) ?? null;
   }
 }
@@ -114,51 +130,97 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
   constructor(private readonly dataSource: DataSource) {}
 
   async list(userId: string): Promise<KnowledgeSourceRecord[]> {
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
+      return [];
+    }
     const rows = (await this.dataSource.query(
-      `SELECT * FROM knowledge_sources WHERE user_id = $1 ORDER BY created_at DESC`,
-      [userId],
+      `SELECT s.*, u.auth_subject
+         FROM knowledge_sources s
+         JOIN users u ON u.id = s.user_id
+        WHERE s.user_id = $1 AND s.deleted_at IS NULL
+        ORDER BY s.created_at DESC`,
+      [userPk],
     )) as KnowledgeRow[];
     return rows.map(fromRow);
   }
 
-  async get(userId: string, id: string): Promise<KnowledgeSourceRecord | null> {
+  async get(userId: string, id: EntityId): Promise<KnowledgeSourceRecord | null> {
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
+      return null;
+    }
     const rows = (await this.dataSource.query(
-      `SELECT * FROM knowledge_sources WHERE user_id = $1 AND id = $2`,
-      [userId, id],
+      `SELECT s.*, u.auth_subject
+         FROM knowledge_sources s
+         JOIN users u ON u.id = s.user_id
+        WHERE s.user_id = $1 AND s.id = $2 AND s.deleted_at IS NULL`,
+      [userPk, id],
     )) as KnowledgeRow[];
     return rows[0] ? fromRow(rows[0]) : null;
   }
 
   async count(userId: string): Promise<number> {
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
+      return 0;
+    }
     const rows = (await this.dataSource.query(
-      `SELECT COUNT(*)::int AS count FROM knowledge_sources WHERE user_id = $1`,
-      [userId],
+      `SELECT COUNT(*)::int AS count
+         FROM knowledge_sources
+        WHERE user_id = $1 AND deleted_at IS NULL`,
+      [userPk],
     )) as Array<{ count: number }>;
     return rows[0]?.count ?? 0;
   }
 
-  async save(source: KnowledgeSourceRecord): Promise<void> {
-    await this.dataSource.query(
+  async save(source: KnowledgeSourceRecord): Promise<KnowledgeSourceRecord> {
+    const userPk = await persistUser(this.dataSource, source.userId, source.userId);
+    if (source.id > 0) {
+      await this.dataSource.query(
+        `UPDATE knowledge_sources SET
+            title = $3,
+            status = $4,
+            error_message = $5,
+            content_bytes = $6,
+            extracted_text = $7,
+            mime_type = $8,
+            byte_size = $9,
+            fetched_at = $10,
+            version = $11,
+            checksum = $12,
+            source_url = $13,
+            updated_at = $14
+          WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL`,
+        [
+          source.id,
+          userPk,
+          source.title,
+          source.status,
+          source.errorMessage,
+          source.contentBytes ? Buffer.from(source.contentBytes) : null,
+          source.extractedText,
+          source.mimeType,
+          source.byteSize,
+          source.fetchedAt,
+          source.version,
+          source.checksum,
+          source.sourceUrl,
+          source.updatedAt,
+        ],
+      );
+      return source;
+    }
+
+    const rows = (await this.dataSource.query(
       `INSERT INTO knowledge_sources (
-          id, user_id, kind, title, original_filename, mime_type, byte_size,
+          user_id, kind, title, original_filename, mime_type, byte_size,
           source_url, status, error_message, content_bytes, extracted_text,
           fetched_at, version, checksum, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-        ON CONFLICT (id) DO UPDATE SET
-          title = EXCLUDED.title,
-          status = EXCLUDED.status,
-          error_message = EXCLUDED.error_message,
-          content_bytes = EXCLUDED.content_bytes,
-          extracted_text = EXCLUDED.extracted_text,
-          mime_type = EXCLUDED.mime_type,
-          byte_size = EXCLUDED.byte_size,
-          fetched_at = EXCLUDED.fetched_at,
-          version = EXCLUDED.version,
-          checksum = EXCLUDED.checksum,
-          updated_at = EXCLUDED.updated_at`,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+        RETURNING id`,
       [
-        source.id,
-        source.userId,
+        userPk,
         source.kind,
         source.title,
         source.originalFilename,
@@ -167,7 +229,7 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
         source.sourceUrl,
         source.status,
         source.errorMessage,
-        copyContentBytes(source.contentBytes),
+        source.contentBytes ? Buffer.from(source.contentBytes) : null,
         source.extractedText,
         source.fetchedAt,
         source.version,
@@ -175,39 +237,56 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
         source.createdAt,
         source.updatedAt,
       ],
-    );
+    )) as Array<{ id: number }>;
+    return { ...source, id: Number(rows[0]?.id) };
   }
 
-  async delete(userId: string, id: string): Promise<boolean> {
+  async delete(userId: string, id: EntityId): Promise<boolean> {
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
+      return false;
+    }
     await this.dataSource.query(
-      `DELETE FROM session_knowledge_sources WHERE source_id = $1`,
+      `UPDATE session_knowledge_sources
+          SET deleted_at = NOW(), updated_at = NOW()
+        WHERE source_id = $1 AND deleted_at IS NULL`,
       [id],
     );
     const rows = (await this.dataSource.query(
-      `DELETE FROM knowledge_sources WHERE user_id = $1 AND id = $2 RETURNING id`,
-      [userId, id],
-    )) as Array<{ id: string }>;
+      `UPDATE knowledge_sources
+          SET deleted_at = NOW(), updated_at = NOW()
+        WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL
+        RETURNING id`,
+      [userPk, id],
+    )) as Array<{ id: number }>;
     return rows.length > 0;
   }
 
-  async replaceChunks(sourceId: string, chunks: string[]): Promise<void> {
-    await this.dataSource.query(`DELETE FROM knowledge_chunks WHERE source_id = $1`, [
-      sourceId,
-    ]);
+  async replaceChunks(sourceId: EntityId, chunks: string[]): Promise<void> {
+    await this.dataSource.query(
+      `UPDATE knowledge_chunks
+          SET deleted_at = NOW(), updated_at = NOW()
+        WHERE source_id = $1 AND deleted_at IS NULL`,
+      [sourceId],
+    );
     for (const [index, text] of chunks.entries()) {
       await this.dataSource.query(
-        `INSERT INTO knowledge_chunks (id, source_id, chunk_index, text)
-         VALUES ($1,$2,$3,$4)`,
-        [randomUUID(), sourceId, index, text],
+        `INSERT INTO knowledge_chunks (source_id, chunk_index, text)
+         VALUES ($1,$2,$3)`,
+        [sourceId, index, text],
       );
     }
   }
 
   async listChunks(
     userId: string,
-    sourceIds: string[],
+    sourceIds: EntityId[],
   ): Promise<KnowledgeChunkRecord[]> {
     if (sourceIds.length === 0) {
+      return [];
+    }
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
       return [];
     }
     const rows = (await this.dataSource.query(
@@ -216,18 +295,20 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
          JOIN knowledge_sources s ON s.id = c.source_id
         WHERE s.user_id = $1
           AND s.status = 'ready'
-          AND s.id = ANY($2::text[])
+          AND s.deleted_at IS NULL
+          AND c.deleted_at IS NULL
+          AND s.id = ANY($2::int[])
         ORDER BY c.source_id, c.chunk_index`,
-      [userId, sourceIds],
+      [userPk, sourceIds],
     )) as Array<{
       text: string;
-      source_id: string;
+      source_id: number;
       title: string;
       source_url: string | null;
       version: number;
     }>;
     return rows.map((row) => ({
-      sourceId: row.source_id,
+      sourceId: Number(row.source_id),
       title: row.title,
       sourceUrl: row.source_url,
       version: row.version,
@@ -235,20 +316,23 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
     }));
   }
 
-  async saveVersion(version: KnowledgeSourceVersion): Promise<void> {
-    await this.dataSource.query(
+  async saveVersion(
+    version: KnowledgeSourceVersion,
+  ): Promise<KnowledgeSourceVersion> {
+    const rows = (await this.dataSource.query(
       `INSERT INTO knowledge_source_versions (
-          id, source_id, version, checksum, extracted_text, fetched_at,
+          source_id, version, checksum, extracted_text, fetched_at,
           source_url, title, created_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-        ON CONFLICT (source_id, version) DO UPDATE SET
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT (source_id, version) WHERE deleted_at IS NULL DO UPDATE SET
           checksum = EXCLUDED.checksum,
           extracted_text = EXCLUDED.extracted_text,
           fetched_at = EXCLUDED.fetched_at,
           source_url = EXCLUDED.source_url,
-          title = EXCLUDED.title`,
+          title = EXCLUDED.title,
+          updated_at = NOW()
+        RETURNING id`,
       [
-        version.id,
         version.sourceId,
         version.version,
         version.checksum,
@@ -258,13 +342,14 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
         version.title,
         version.createdAt,
       ],
-    );
+    )) as Array<{ id: number }>;
+    return { ...version, id: Number(rows[0]?.id) };
   }
 
-  async latestVersion(sourceId: string): Promise<KnowledgeSourceVersion | null> {
+  async latestVersion(sourceId: EntityId): Promise<KnowledgeSourceVersion | null> {
     const rows = (await this.dataSource.query(
       `SELECT * FROM knowledge_source_versions
-        WHERE source_id = $1
+        WHERE source_id = $1 AND deleted_at IS NULL
         ORDER BY version DESC
         LIMIT 1`,
       [sourceId],
@@ -272,9 +357,9 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
     return rows[0] ? versionFromRow(rows[0]) : null;
   }
 
-  async getVersion(versionId: string): Promise<KnowledgeSourceVersion | null> {
+  async getVersion(versionId: EntityId): Promise<KnowledgeSourceVersion | null> {
     const rows = (await this.dataSource.query(
-      `SELECT * FROM knowledge_source_versions WHERE id = $1`,
+      `SELECT * FROM knowledge_source_versions WHERE id = $1 AND deleted_at IS NULL`,
       [versionId],
     )) as VersionRow[];
     return rows[0] ? versionFromRow(rows[0]) : null;
@@ -282,8 +367,9 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
 }
 
 interface KnowledgeRow {
-  id: string;
-  user_id: string;
+  id: number;
+  user_id: number;
+  auth_subject: string;
   kind: KnowledgeSourceRecord["kind"];
   title: string;
   original_filename: string | null;
@@ -302,8 +388,8 @@ interface KnowledgeRow {
 }
 
 interface VersionRow {
-  id: string;
-  source_id: string;
+  id: number;
+  source_id: number;
   version: number;
   checksum: string;
   extracted_text: string;
@@ -315,8 +401,8 @@ interface VersionRow {
 
 function fromRow(row: KnowledgeRow): KnowledgeSourceRecord {
   return {
-    id: row.id,
-    userId: row.user_id,
+    id: Number(row.id),
+    userId: row.auth_subject,
     kind: row.kind,
     title: row.title,
     originalFilename: row.original_filename,
@@ -337,8 +423,8 @@ function fromRow(row: KnowledgeRow): KnowledgeSourceRecord {
 
 function versionFromRow(row: VersionRow): KnowledgeSourceVersion {
   return {
-    id: row.id,
-    sourceId: row.source_id,
+    id: Number(row.id),
+    sourceId: Number(row.source_id),
     version: row.version,
     checksum: row.checksum,
     extractedText: row.extracted_text,
@@ -351,11 +437,4 @@ function versionFromRow(row: VersionRow): KnowledgeSourceVersion {
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
-}
-
-function copyContentBytes(bytes: Uint8Array | null): Buffer | null {
-  if (!bytes) {
-    return null;
-  }
-  return Buffer.from(bytes.slice());
 }

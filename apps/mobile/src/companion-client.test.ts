@@ -53,7 +53,7 @@ describe("companion client", () => {
     const statuses: ConnectionState[] = [];
     const client = new CompanionClient({
       token: "dev-token",
-      sessionId: "sess_1",
+      sessionId: 1,
       lastSequence: 4,
       createSocket: (url) => {
         const socket = new FakeSocket(url);
@@ -70,13 +70,13 @@ describe("companion client", () => {
 
     client.start();
     const first = sockets[0];
-    expect(first?.url).toContain("sessionId=sess_1");
+    expect(first?.url).toContain("sessionId=1");
     expect(first?.url).toContain("lastAcknowledgedSequence=4");
     expect(first?.url).toContain("token=dev-token");
     first?.open();
     first?.message(
       JSON.stringify({
-        sessionId: "sess_1",
+        sessionId: 1,
         eventId: "evt_5",
         sequence: 5,
         serverTimestamp: "2026-12-31T00:00:00.000Z",
@@ -90,7 +90,7 @@ describe("companion client", () => {
     );
     first?.message(
       JSON.stringify({
-        sessionId: "sess_1",
+        sessionId: 1,
         eventId: "evt_5",
         sequence: 5,
         serverTimestamp: "2026-12-31T00:00:00.000Z",

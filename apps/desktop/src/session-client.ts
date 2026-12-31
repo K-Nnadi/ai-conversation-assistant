@@ -8,7 +8,7 @@ import type { SessionConfig } from "@conversation-assistant/shared";
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:3001";
 
 export interface LiveSessionHandle {
-  sessionId: string;
+  sessionId: number;
   token: string;
 }
 
@@ -20,7 +20,7 @@ interface PendingAudio {
 export class SessionClient {
   private token: string | null = null;
   private socket: WebSocket | null = null;
-  private sessionId: string | null = null;
+  private sessionId: number | null = null;
   private lastSequence = 0;
   private audioSequence = 0;
   private pending: PendingAudio[] = [];
@@ -50,11 +50,11 @@ export class SessionClient {
     this.token = body.token;
   }
 
-  async createAndStart(config: SessionConfig): Promise<string> {
+  async createAndStart(config: SessionConfig): Promise<number> {
     if (!this.token) {
       await this.login();
     }
-    const created = await this.request<{ id: string }>("/v1/sessions", {
+    const created = await this.request<{ id: number }>("/v1/sessions", {
       method: "POST",
       body: JSON.stringify(config),
     });
@@ -67,9 +67,9 @@ export class SessionClient {
   }
 
   async startExisting(
-    sessionId: string,
+    sessionId: number,
     startBody: Record<string, unknown>,
-  ): Promise<string> {
+  ): Promise<number> {
     if (!this.token) {
       await this.login();
     }
@@ -161,7 +161,7 @@ export class SessionClient {
     this.socket?.close();
     const url = new URL("/v1/realtime", API_URL.replace("http", "ws"));
     url.searchParams.set("token", this.token);
-    url.searchParams.set("sessionId", this.sessionId);
+    url.searchParams.set("sessionId", String(this.sessionId));
     url.searchParams.set(
       "lastAcknowledgedSequence",
       String(this.lastSequence),

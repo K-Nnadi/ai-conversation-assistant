@@ -92,7 +92,7 @@ export const sessionEventPayloadSchema = z.discriminatedUnion("type", [
     sources: z
       .array(
         z.object({
-          sourceId: z.string(),
+          sourceId: z.coerce.number().int().positive(),
           title: z.string(),
           url: z.string().nullable(),
           excerpt: z.string(),
@@ -123,7 +123,7 @@ export type SessionEventPayload = z.infer<typeof sessionEventPayloadSchema>;
 
 export const sessionEventEnvelopeSchema = z
   .object({
-    sessionId: z.string().min(1),
+    sessionId: z.coerce.number().int().positive(),
     eventId: z.string().min(1),
     sequence: z.number().int().positive(),
     serverTimestamp: z.string().datetime(),
@@ -140,7 +140,7 @@ export const sessionEventEnvelopeSchema = z
 export type SessionEventEnvelope = z.infer<typeof sessionEventEnvelopeSchema>;
 
 export const resumeCursorSchema = z.object({
-  sessionId: z.string().min(1),
+  sessionId: z.coerce.number().int().positive(),
   lastAcknowledgedSequence: z.number().int().nonnegative(),
 });
 export type ResumeCursor = z.infer<typeof resumeCursorSchema>;

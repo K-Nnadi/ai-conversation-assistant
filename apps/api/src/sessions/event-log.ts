@@ -6,12 +6,17 @@ import {
   type SessionEventPayload,
 } from "@conversation-assistant/realtime-protocol";
 import { randomUUID } from "node:crypto";
+import type { EntityId } from "../db/ids";
 
 export class SessionEventLog {
   private sequence = 0;
   private readonly events: SessionEventEnvelope[] = [];
 
-  constructor(private readonly sessionId: string) {}
+  constructor(private sessionId: EntityId) {}
+
+  setSessionId(sessionId: EntityId): void {
+    this.sessionId = sessionId;
+  }
 
   append(payload: SessionEventPayload): SessionEventEnvelope {
     this.sequence += 1;

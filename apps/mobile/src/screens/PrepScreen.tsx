@@ -29,14 +29,14 @@ import {
 import { colors, styles } from "../theme";
 
 interface PrepScreenProps {
-  draftId?: string;
+  draftId?: number;
   onBack: () => void;
 }
 
 const MODES = Object.keys(SESSION_MODE_LABELS) as SessionMode[];
 
 export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
-  const [id, setId] = useState<string | null>(draftId ?? null);
+  const [id, setId] = useState<number | null>(draftId ?? null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [mode, setMode] = useState<SessionMode>("technical_qa");
@@ -73,7 +73,7 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
     };
   }
 
-  async function ensureDraft(): Promise<string> {
+  async function ensureDraft(): Promise<number> {
     if (id) {
       await updateDraft(id, draftBody());
       return id;
@@ -84,7 +84,7 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
     return created.id;
   }
 
-  async function refresh(nextId: string) {
+  async function refresh(nextId: number) {
     const [listed, attached, check] = await Promise.all([
       listKnowledge(),
       listSessionSources(nextId),

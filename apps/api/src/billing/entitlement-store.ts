@@ -1,4 +1,6 @@
 import type { DataSource } from "typeorm";
+import { persistUser, resolveUserId } from "../db/persist";
+import { stripeMetadata } from "../db/entity-metadata";
 import type { BillingEventRecord, EntitlementRecord } from "./types";
 import type { EntitlementStatus, PlanId } from "./plans";
 
@@ -105,23 +107,26 @@ export class PostgresEntitlementStore implements EntitlementStore {
   constructor(private readonly dataSource: DataSource) {}
 
   async ensureUser(userId: string, displayName = userId): Promise<void> {
-    await this.dataSource.query(
-      `INSERT INTO users (id, display_name)
-       VALUES ($1, $2)
-       ON CONFLICT (id) DO NOTHING`,
-      [userId, displayName],
-    );
+    await persistUser(this.dataSource, userId, displayName);
   }
 
   async getEntitlement(userId: string): Promise<EntitlementRecord | null> {
+    const userPk = await resolveUserId(this.dataSource, userId);
+    if (!userPk) {
+      return null;
+    }
     const rows = (await this.dataSource.query(
-      `SELECT * FROM entitlements WHERE user_id = $1`,
-      [userId],
+      `SELECT e.*, u.auth_subject
+         FROM entitlements e
+         JOIN users u ON u.id = e.user_id
+        WHERE e.user_id = $1 AND e.deleted_at IS NULL`,
+      [userPk],
     )) as Record<string, unknown>[];
     return rows[0] ? mapEntitlement(rows[0]) : null;
   }
 
   async saveEntitlement(record: EntitlementRecord): Promise<void> {
+    const userPk = await persistUser(this.dataSource, record.userId, record.userId);
     await this.dataSource.query(
       `INSERT INTO entitlements (
           user_id, plan, status, allowance_ms, consumed_ms, audio_ms,
@@ -129,7 +134,7 @@ export class PostgresEntitlementStore implements EntitlementStore {
           stripe_checkout_session_id, stripe_payment_intent_id,
           cancel_at_period_end, updated_at
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
-        ON CONFLICT (user_id) DO UPDATE SET
+        ON CONFLICT (user_id) WHERE deleted_at IS NULL DO UPDATE SET
           plan = EXCLUDED.plan,
           status = EXCLUDED.status,
           allowance_ms = EXCLUDED.allowance_ms,
@@ -144,7 +149,7 @@ export class PostgresEntitlementStore implements EntitlementStore {
           cancel_at_period_end = EXCLUDED.cancel_at_period_end,
           updated_at = NOW()`,
       [
-        record.userId,
+        userPk,
         record.plan,
         record.status,
         record.allowanceMs,
@@ -163,7 +168,11 @@ export class PostgresEntitlementStore implements EntitlementStore {
 
   async findByCustomerId(customerId: string): Promise<EntitlementRecord | null> {
     return this.findOne(
-      `SELECT * FROM entitlements WHERE stripe_customer_id = $1 LIMIT 1`,
+      `SELECT e.*, u.auth_subject
+         FROM entitlements e
+         JOIN users u ON u.id = e.user_id
+        WHERE e.stripe_customer_id = $1 AND e.deleted_at IS NULL
+        LIMIT 1`,
       [customerId],
     );
   }
@@ -172,7 +181,11 @@ export class PostgresEntitlementStore implements EntitlementStore {
     subscriptionId: string,
   ): Promise<EntitlementRecord | null> {
     return this.findOne(
-      `SELECT * FROM entitlements WHERE stripe_subscription_id = $1 LIMIT 1`,
+      `SELECT e.*, u.auth_subject
+         FROM entitlements e
+         JOIN users u ON u.id = e.user_id
+        WHERE e.stripe_subscription_id = $1 AND e.deleted_at IS NULL
+        LIMIT 1`,
       [subscriptionId],
     );
   }
@@ -181,7 +194,11 @@ export class PostgresEntitlementStore implements EntitlementStore {
     paymentIntentId: string,
   ): Promise<EntitlementRecord | null> {
     return this.findOne(
-      `SELECT * FROM entitlements WHERE stripe_payment_intent_id = $1 LIMIT 1`,
+      `SELECT e.*, u.auth_subject
+         FROM entitlements e
+         JOIN users u ON u.id = e.user_id
+        WHERE e.stripe_payment_intent_id = $1 AND e.deleted_at IS NULL
+        LIMIT 1`,
       [paymentIntentId],
     );
   }
@@ -190,17 +207,23 @@ export class PostgresEntitlementStore implements EntitlementStore {
     sessionId: string,
   ): Promise<EntitlementRecord | null> {
     return this.findOne(
-      `SELECT * FROM entitlements WHERE stripe_checkout_session_id = $1 LIMIT 1`,
+      `SELECT e.*, u.auth_subject
+         FROM entitlements e
+         JOIN users u ON u.id = e.user_id
+        WHERE e.stripe_checkout_session_id = $1 AND e.deleted_at IS NULL
+        LIMIT 1`,
       [sessionId],
     );
   }
 
   async getBillingEvent(id: string): Promise<BillingEventRecord | null> {
     const rows = (await this.dataSource.query(
-      `SELECT id, type, status, payload FROM billing_events WHERE id = $1`,
+      `SELECT stripe_event_id, type, status, payload
+         FROM billing_events
+        WHERE stripe_event_id = $1 AND deleted_at IS NULL`,
       [id],
     )) as Array<{
-      id: string;
+      stripe_event_id: string;
       type: string;
       status: BillingEventRecord["status"];
       payload: Record<string, unknown>;
@@ -210,7 +233,7 @@ export class PostgresEntitlementStore implements EntitlementStore {
       return null;
     }
     return {
-      id: row.id,
+      id: row.stripe_event_id,
       type: row.type,
       status: row.status,
       payload: row.payload ?? {},
@@ -221,12 +244,18 @@ export class PostgresEntitlementStore implements EntitlementStore {
     event: BillingEventRecord,
   ): Promise<"inserted" | "exists"> {
     const rows = (await this.dataSource.query(
-      `INSERT INTO billing_events (id, type, status, payload)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (id) DO NOTHING
+      `INSERT INTO billing_events (stripe_event_id, type, status, payload, metadata)
+       VALUES ($1, $2, $3, $4, $5::jsonb)
+       ON CONFLICT (stripe_event_id) DO NOTHING
        RETURNING id`,
-      [event.id, event.type, event.status, JSON.stringify(event.payload)],
-    )) as Array<{ id: string }>;
+      [
+        event.id,
+        event.type,
+        event.status,
+        JSON.stringify(event.payload),
+        JSON.stringify(stripeMetadata(event.id)),
+      ],
+    )) as Array<{ id: number }>;
     return rows[0] ? "inserted" : "exists";
   }
 
@@ -236,8 +265,10 @@ export class PostgresEntitlementStore implements EntitlementStore {
   ): Promise<void> {
     await this.dataSource.query(
       `UPDATE billing_events
-       SET status = $2, processed_at = CASE WHEN $2 = 'processed' THEN NOW() ELSE processed_at END
-       WHERE id = $1`,
+       SET status = $2,
+           processed_at = CASE WHEN $2 = 'processed' THEN NOW() ELSE processed_at END,
+           updated_at = NOW()
+       WHERE stripe_event_id = $1 AND deleted_at IS NULL`,
       [id, status],
     );
   }
@@ -256,7 +287,7 @@ export class PostgresEntitlementStore implements EntitlementStore {
 
 function mapEntitlement(row: Record<string, unknown>): EntitlementRecord {
   return {
-    userId: String(row.user_id),
+    userId: String(row.auth_subject ?? row.user_id),
     plan: row.plan as PlanId,
     status: row.status as EntitlementStatus,
     allowanceMs: Number(row.allowance_ms),

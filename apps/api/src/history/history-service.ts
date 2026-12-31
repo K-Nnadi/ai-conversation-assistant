@@ -1,3 +1,4 @@
+import type { EntityId } from "../db/ids";
 import type { HistoryStore } from "./history-store";
 import type { HistoryDetail, HistoryQuery } from "./types";
 
@@ -8,7 +9,7 @@ export class HistoryService {
     return this.store.list(userId, query);
   }
 
-  async get(userId: string, sessionId: string): Promise<HistoryDetail> {
+  async get(userId: string, sessionId: EntityId): Promise<HistoryDetail> {
     const detail = await this.store.get(userId, sessionId);
     if (!detail) {
       throw new Error("Session not found");
@@ -18,7 +19,7 @@ export class HistoryService {
 
   async rename(
     userId: string,
-    sessionId: string,
+    sessionId: EntityId,
     name: string,
   ): Promise<HistoryDetail> {
     const trimmed = name.trim();
@@ -31,18 +32,18 @@ export class HistoryService {
     return this.store.rename(userId, sessionId, trimmed);
   }
 
-  async export(userId: string, sessionId: string): Promise<HistoryDetail> {
+  async export(userId: string, sessionId: EntityId): Promise<HistoryDetail> {
     return this.get(userId, sessionId);
   }
 
-  async delete(userId: string, sessionId: string): Promise<void> {
+  async delete(userId: string, sessionId: EntityId): Promise<void> {
     const deleted = await this.store.delete(userId, sessionId);
     if (!deleted) {
       throw new Error("Session not found");
     }
   }
 
-  async recording(userId: string, sessionId: string) {
+  async recording(userId: string, sessionId: EntityId) {
     const detail = await this.get(userId, sessionId);
     if (!detail.recordAudio) {
       throw new Error("Recording was not enabled for this session.");
@@ -54,15 +55,15 @@ export class HistoryService {
     return recording;
   }
 
-  saveRecording(sessionId: string, mimeType: string, bytes: Uint8Array) {
+  saveRecording(sessionId: EntityId, mimeType: string, bytes: Uint8Array) {
     return this.store.saveRecording(sessionId, mimeType, bytes);
   }
 
-  deleteRecording(sessionId: string) {
+  deleteRecording(sessionId: EntityId) {
     return this.store.deleteRecording(sessionId);
   }
 
-  async deleteRecordingForUser(userId: string, sessionId: string): Promise<void> {
+  async deleteRecordingForUser(userId: string, sessionId: EntityId): Promise<void> {
     const detail = await this.get(userId, sessionId);
     if (!detail.recordAudio && !detail.hasRecording) {
       throw new Error("No recording is available for this session.");
@@ -74,7 +75,7 @@ export class HistoryService {
   }
 
   saveReview(
-    sessionId: string,
+    sessionId: EntityId,
     review: {
       unansweredQuestions: string[];
       followUps: string[];
@@ -85,7 +86,7 @@ export class HistoryService {
   }
 
   saveSummary(
-    sessionId: string,
+    sessionId: EntityId,
     summary: { status: string; text: string | null; error: string | null },
   ) {
     return this.store.saveSummary(sessionId, summary);

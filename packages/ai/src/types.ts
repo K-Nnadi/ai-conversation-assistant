@@ -35,7 +35,7 @@ export class TranscriptionUnavailableError extends Error {
 }
 
 export interface AnswerKnowledgeHit {
-  sourceId: string;
+  sourceId: number;
   title: string;
   url: string | null;
   excerpt: string;

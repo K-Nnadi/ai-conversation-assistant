@@ -18,7 +18,7 @@ export interface AnswerViewState {
   draft: string;
   text: string;
   streaming: boolean;
-  sources: Array<{ sourceId: string; title: string; url: string | null }>;
+  sources: Array<{ sourceId: number; title: string; url: string | null }>;
   knowledgeMissing: boolean;
 }
 

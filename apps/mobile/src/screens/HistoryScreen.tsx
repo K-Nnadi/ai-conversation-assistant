@@ -12,7 +12,7 @@ import {
 import { colors, styles } from "../theme";
 
 interface HistoryScreenProps {
-  initialSessionId?: string;
+  initialSessionId?: number;
   onBack: () => void;
 }
 
@@ -32,7 +32,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
     setSessions(listed.sessions);
   }
 
-  async function openSession(id: string) {
+  async function openSession(id: number) {
     const detail = await getHistory(id);
     setSelected(detail);
     setRename(detail.name);

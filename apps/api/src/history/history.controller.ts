@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { requireUser, toHttpError } from "../auth/require-user";
+import { parseEntityId } from "../db/ids";
 import { HistoryService } from "./history-service";
 
 @Controller("/v1/history")
@@ -51,7 +52,7 @@ export class HistoryController {
   ) {
     try {
       const user = requireUser(authorization);
-      return await this.history.get(user.id, id);
+      return await this.history.get(user.id, parseEntityId(id));
     } catch (error) {
       throw toHttpError(error);
     }
@@ -65,7 +66,7 @@ export class HistoryController {
   ) {
     try {
       const user = requireUser(authorization);
-      return await this.history.rename(user.id, id, body?.name ?? "");
+      return await this.history.rename(user.id, parseEntityId(id), body?.name ?? "");
     } catch (error) {
       throw toHttpError(error);
     }
@@ -78,7 +79,7 @@ export class HistoryController {
   ) {
     try {
       const user = requireUser(authorization);
-      return await this.history.export(user.id, id);
+      return await this.history.export(user.id, parseEntityId(id));
     } catch (error) {
       throw toHttpError(error);
     }
@@ -92,7 +93,7 @@ export class HistoryController {
   ) {
     try {
       const user = requireUser(authorization);
-      const recording = await this.history.recording(user.id, id);
+      const recording = await this.history.recording(user.id, parseEntityId(id));
       return reply
         .header("content-type", recording.mimeType)
         .header("cache-control", "no-store")
@@ -109,7 +110,7 @@ export class HistoryController {
   ) {
     try {
       const user = requireUser(authorization);
-      await this.history.deleteRecordingForUser(user.id, id);
+      await this.history.deleteRecordingForUser(user.id, parseEntityId(id));
       return { ok: true };
     } catch (error) {
       throw toHttpError(error);
@@ -123,7 +124,7 @@ export class HistoryController {
   ) {
     try {
       const user = requireUser(authorization);
-      await this.history.delete(user.id, id);
+      await this.history.delete(user.id, parseEntityId(id));
       return { ok: true };
     } catch (error) {
       throw toHttpError(error);

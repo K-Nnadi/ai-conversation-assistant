@@ -75,7 +75,7 @@ async function readError(response: Response): Promise<string> {
 }
 
 export interface PublicKnowledgeSource {
-  id: string;
+  id: number;
   kind: "file" | "url";
   title: string;
   originalFilename: string | null;
@@ -92,7 +92,7 @@ export interface PublicKnowledgeSource {
 }
 
 export interface DraftSession {
-  id: string;
+  id: number;
   lifecycle: string;
   status: string;
   config: {
@@ -104,7 +104,7 @@ export interface DraftSession {
     readingLanguage: string;
     answerLanguage: string;
     translationMode: "off" | "questions" | "full";
-    knowledgeSourceIds: string[];
+    knowledgeSourceIds: number[];
     recordAudio: boolean;
     proceedWithoutFailedSources: boolean;
     proceedWithoutContext: boolean;
@@ -119,7 +119,7 @@ export interface ReadinessItem {
 }
 
 export interface HistoryListItem {
-  id: string;
+  id: number;
   name: string;
   description: string;
   mode: string;
@@ -149,7 +149,7 @@ export interface HistoryDetail extends HistoryListItem {
     questionId: string | null;
     text: string;
     sources: Array<{
-      sourceId: string;
+      sourceId: number;
       title: string;
       url: string | null;
       excerpt: string;
@@ -157,7 +157,7 @@ export interface HistoryDetail extends HistoryListItem {
     knowledgeMissing: boolean;
   }>;
   sources: Array<{
-    id: string;
+    id: number;
     title: string;
     kind: string;
     sourceUrl: string | null;
@@ -186,7 +186,7 @@ export function createDraft(body: Record<string, unknown>): Promise<DraftSession
 }
 
 export function updateDraft(
-  id: string,
+  id: number,
   body: Record<string, unknown>,
 ): Promise<DraftSession> {
   return apiJson(`/v1/sessions/${id}`, {
@@ -200,12 +200,12 @@ export function listDrafts(): Promise<{ sessions: DraftSession[] }> {
 }
 
 export function getReadiness(
-  id: string,
+  id: number,
 ): Promise<{ ready: boolean; items: ReadinessItem[] }> {
   return apiJson(`/v1/sessions/${id}/readiness`);
 }
 
-export function markReady(id: string): Promise<DraftSession> {
+export function markReady(id: number): Promise<DraftSession> {
   return apiJson(`/v1/sessions/${id}/ready`, {
     method: "POST",
     body: JSON.stringify({}),
@@ -213,13 +213,13 @@ export function markReady(id: string): Promise<DraftSession> {
 }
 
 export function listSessionSources(
-  id: string,
+  id: number,
 ): Promise<{ sources: PublicKnowledgeSource[] }> {
   return apiJson(`/v1/sessions/${id}/sources`);
 }
 
 export function attachSessionSource(
-  id: string,
+  id: number,
   body: Record<string, unknown>,
 ): Promise<DraftSession> {
   return apiJson(`/v1/sessions/${id}/sources`, {
@@ -229,8 +229,8 @@ export function attachSessionSource(
 }
 
 export function indexSessionSource(
-  id: string,
-  sourceId: string,
+  id: number,
+  sourceId: number,
 ): Promise<PublicKnowledgeSource> {
   return apiJson(`/v1/sessions/${id}/sources/${sourceId}/index`, {
     method: "POST",
@@ -239,8 +239,8 @@ export function indexSessionSource(
 }
 
 export function detachSessionSource(
-  id: string,
-  sourceId: string,
+  id: number,
+  sourceId: number,
 ): Promise<DraftSession> {
   return apiJson(`/v1/sessions/${id}/sources/${sourceId}`, {
     method: "DELETE",
@@ -270,33 +270,33 @@ export function listHistory(query: {
   return apiJson(`/v1/history${suffix}`);
 }
 
-export function getHistory(id: string): Promise<HistoryDetail> {
+export function getHistory(id: number): Promise<HistoryDetail> {
   return apiJson(`/v1/history/${id}`);
 }
 
-export function renameHistory(id: string, name: string): Promise<HistoryDetail> {
+export function renameHistory(id: number, name: string): Promise<HistoryDetail> {
   return apiJson(`/v1/history/${id}`, {
     method: "PATCH",
     body: JSON.stringify({ name }),
   });
 }
 
-export function exportHistory(id: string): Promise<HistoryDetail> {
+export function exportHistory(id: number): Promise<HistoryDetail> {
   return apiJson(`/v1/history/${id}/export`);
 }
 
-export function deleteHistory(id: string): Promise<{ ok: boolean }> {
+export function deleteHistory(id: number): Promise<{ ok: boolean }> {
   return apiJson(`/v1/history/${id}`, {
     method: "DELETE",
   });
 }
 
-export function deleteHistoryRecording(id: string): Promise<{ ok: boolean }> {
+export function deleteHistoryRecording(id: number): Promise<{ ok: boolean }> {
   return apiJson(`/v1/history/${id}/recording`, {
     method: "DELETE",
   });
 }
 
-export function getHistoryRecording(id: string): Promise<Blob> {
+export function getHistoryRecording(id: number): Promise<Blob> {
   return apiBlob(`/v1/history/${id}/recording`);
 }
