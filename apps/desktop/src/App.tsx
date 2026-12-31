@@ -29,7 +29,7 @@ import {
   startCheckout,
   type EntitlementSnapshot,
 } from "./billing-client";
-import { createDraft, updateDraft } from "./api";
+import { attachSessionSource, createDraft, updateDraft } from "./api";
 import { HistoryPanel } from "./HistoryPanel";
 import { PreparePanel } from "./PreparePanel";
 import { loadPrepState, savePrepState, type PrepState } from "./prep-state";
@@ -195,11 +195,27 @@ export function App() {
         proceedWithoutFailedSources: prep.proceedWithoutFailedSources,
         proceedWithoutContext: prep.proceedWithoutContext,
         audioDeviceId: deviceId,
+        knowledgeSourceIds: prep.selectedSourceIds,
       };
-      const draft = prep.draftId
-        ? await updateDraft(prep.draftId, draftBody)
-        : await createDraft(draftBody);
-      setPrep({ ...prep, draftId: draft.id, name: draft.config.name });
+      let draft;
+      try {
+        draft = prep.draftId
+          ? await updateDraft(prep.draftId, draftBody)
+          : await createDraft(draftBody);
+      } catch {
+        draft = await createDraft(draftBody);
+      }
+      for (const sourceId of prep.selectedSourceIds) {
+        if (!draft.config.knowledgeSourceIds.includes(sourceId)) {
+          draft = await attachSessionSource(draft.id, { sourceId });
+        }
+      }
+      setPrep({
+        ...prep,
+        draftId: draft.id,
+        name: draft.config.name,
+        selectedSourceIds: draft.config.knowledgeSourceIds,
+      });
       await client.startExisting(draft.id, {
         captureConsent: {
           systemAudio: true,
@@ -236,6 +252,7 @@ export function App() {
       await clientRef.current?.end(saveHistory);
       clientRef.current = null;
       setLinkStatus("offline");
+      setPrep((current) => ({ ...current, draftId: null }));
       await refreshEntitlement();
     });
   }

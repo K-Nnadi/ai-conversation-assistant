@@ -167,7 +167,7 @@ export class PostgresKnowledgeStore implements KnowledgeStore {
         source.sourceUrl,
         source.status,
         source.errorMessage,
-        source.contentBytes ? Buffer.from(source.contentBytes) : null,
+        copyContentBytes(source.contentBytes),
         source.extractedText,
         source.fetchedAt,
         source.version,
@@ -351,4 +351,11 @@ function versionFromRow(row: VersionRow): KnowledgeSourceVersion {
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function copyContentBytes(bytes: Uint8Array | null): Buffer | null {
+  if (!bytes) {
+    return null;
+  }
+  return Buffer.from(bytes.slice());
 }

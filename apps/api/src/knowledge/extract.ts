@@ -2,6 +2,8 @@ import { unzipSync } from "fflate";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { AllowedUploadExtension } from "@conversation-assistant/shared";
 
+const PDF_EXTRACT_TIMEOUT_MS = 20_000;
+
 export class ExtractError extends Error {
   constructor(message: string) {
     super(message);
@@ -88,9 +90,20 @@ function extractDocx(bytes: Uint8Array): string {
 }
 
 async function extractPdf(bytes: Uint8Array): Promise<string> {
+  // PDF.js transfers ownership of the buffer it is given. Keep the stored upload intact.
+  const copy = bytes.slice();
+  let pdf: Awaited<ReturnType<typeof getDocumentProxy>> | null = null;
   try {
-    const pdf = await getDocumentProxy(bytes);
-    const result = await extractText(pdf, { mergePages: true });
+    pdf = await withTimeout(
+      getDocumentProxy(copy),
+      PDF_EXTRACT_TIMEOUT_MS,
+      "PDF indexing timed out.",
+    );
+    const result = await withTimeout(
+      extractText(pdf, { mergePages: true }),
+      PDF_EXTRACT_TIMEOUT_MS,
+      "PDF indexing timed out.",
+    );
     const text = (Array.isArray(result.text) ? result.text.join(" ") : result.text)
       .replace(/\s+/g, " ")
       .trim();
@@ -103,5 +116,33 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
       throw error;
     }
     throw new ExtractError("The PDF could not be read.");
+  } finally {
+    if (pdf) {
+      try {
+        await pdf.loadingTask.destroy();
+      } catch {
+        // The document may already be closed after a failed read.
+      }
+    }
+  }
+}
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new ExtractError(message)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }

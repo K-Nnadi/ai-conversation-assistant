@@ -47,7 +47,6 @@ export function PreparePanel({
   const [library, setLibrary] = useState<PublicKnowledgeSource[]>([]);
   const [sessionSources, setSessionSources] = useState<PublicKnowledgeSource[]>([]);
   const [url, setUrl] = useState("");
-  const [existingId, setExistingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,16 +65,35 @@ export function PreparePanel({
 
   async function ensureDraft(next: PrepState = prep): Promise<string> {
     if (next.draftId) {
-      await updateDraft(next.draftId, draftBody(next));
-      return next.draftId;
+      try {
+        await updateDraft(next.draftId, draftBody(next));
+        return next.draftId;
+      } catch {
+        // The previous session has ended, so start a new draft and reuse library sources.
+      }
     }
     if (!pendingDraftCreate) {
-      pendingDraftCreate = createDraft(draftBody(next)).finally(() => {
+      pendingDraftCreate = createDraft({
+        ...draftBody(next),
+        knowledgeSourceIds: next.selectedSourceIds,
+      }).finally(() => {
         pendingDraftCreate = null;
       });
     }
     const created = await pendingDraftCreate;
-    onChange({ ...next, draftId: created.id, name: created.config.name });
+    for (const sourceId of next.selectedSourceIds) {
+      if (!created.config.knowledgeSourceIds.includes(sourceId)) {
+        await attachSessionSource(created.id, { sourceId });
+      }
+    }
+    onChange({
+      ...next,
+      draftId: created.id,
+      name: created.config.name,
+      selectedSourceIds: [
+        ...new Set([...created.config.knowledgeSourceIds, ...next.selectedSourceIds]),
+      ],
+    });
     return created.id;
   }
 
@@ -89,6 +107,10 @@ export function PreparePanel({
     }
     const attached = await listSessionSources(draftId);
     setSessionSources(attached.sources);
+    const selectedSourceIds = attached.sources.map((source) => source.id);
+    if (selectedSourceIds.join(",") !== prep.selectedSourceIds.join(",")) {
+      onChange({ ...prep, draftId, selectedSourceIds });
+    }
     const check = await getReadiness(draftId);
     setReadiness(check.items);
   }
@@ -165,6 +187,18 @@ export function PreparePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!prep.draftId || !sessionSources.some((source) => source.status === "processing")) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void refresh(prep.draftId);
+    }, 1000);
+    return () => window.clearInterval(timer);
+    // Poll while a source is indexing so the card can leave processing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prep.draftId, sessionSources]);
+
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
@@ -196,7 +230,20 @@ export function PreparePanel({
       });
     }
     await refresh(draftId);
-    setNotice("File attached to this session. Process and index it before starting.");
+    const listed = await listKnowledge();
+    const reusedReady = payloads.every((payload) =>
+      listed.sources.some(
+        (source) =>
+          (source.originalFilename === payload.filename ||
+            source.title === payload.filename) &&
+          source.status === "ready",
+      ),
+    );
+    setNotice(
+      reusedReady
+        ? "Previous upload reused. It is already indexed."
+        : "File attached to this session. Process and index it before starting.",
+    );
   }
 
   async function onFile(file: File | undefined) {
@@ -509,38 +556,58 @@ export function PreparePanel({
             </Button>
           </div>
           <div className="grouped-row">
-            <Select
-              label="Existing knowledge"
-              variant="unstyled"
-              placeholder={library.length ? "Select a library source" : "No library sources yet"}
-              data={library
+            <Text size="sm" fw={600}>
+              Previous sources
+            </Text>
+            <Text size="xs" c="dimmed" mt={4}>
+              Indexed uploads stay available for later sessions. Use one here
+              without uploading it again.
+            </Text>
+            {library.filter(
+              (source) =>
+                !sessionSources.some((attached) => attached.id === source.id),
+            ).length === 0 ? (
+              <Text size="sm" c="dimmed" mt="xs">
+                {library.length === 0
+                  ? "No previous sources yet."
+                  : "Every saved source is already on this session."}
+              </Text>
+            ) : (
+              library
                 .filter(
                   (source) =>
                     !sessionSources.some((attached) => attached.id === source.id),
                 )
-                .map((source) => ({ value: source.id, label: source.title }))}
-              value={existingId}
-              disabled={disabled || busy}
-              onChange={setExistingId}
-            />
-            <Button
-              mt="xs"
-              radius="xl"
-              disabled={disabled || busy || !existingId}
-              onClick={() => {
-                void run(async () => {
-                  if (!existingId) {
-                    return;
-                  }
-                  const draftId = await ensureDraft();
-                  await attachSessionSource(draftId, { sourceId: existingId });
-                  setExistingId(null);
-                  await refresh(draftId);
-                });
-              }}
-            >
-              Add to this session
-            </Button>
+                .map((source) => (
+                  <div key={source.id} style={{ marginTop: 10 }}>
+                    <Text size="sm">{source.title}</Text>
+                    <Text size="xs" c={source.status === "failed" ? "red" : "dimmed"}>
+                      {statusLabel(source.status)}
+                      {source.errorMessage ? ` · ${source.errorMessage}` : ""}
+                    </Text>
+                    <Button
+                      mt="xs"
+                      radius="xl"
+                      variant="light"
+                      disabled={disabled || busy}
+                      onClick={() => {
+                        void run(async () => {
+                          const draftId = await ensureDraft();
+                          await attachSessionSource(draftId, { sourceId: source.id });
+                          await refresh(draftId);
+                          setNotice(
+                            source.status === "ready"
+                              ? "Previous source added. It is already indexed."
+                              : "Previous source added. Process and index it before starting.",
+                          );
+                        });
+                      }}
+                    >
+                      Use in this session
+                    </Button>
+                  </div>
+                ))
+            )}
           </div>
         </div>
       </div>
@@ -559,7 +626,7 @@ export function PreparePanel({
               <div className="grouped-row" key={source.id}>
                 <Text size="sm">{source.title}</Text>
                 <Text size="xs" c={source.status === "failed" ? "red" : "dimmed"}>
-                  {source.status}
+                  {statusLabel(source.status)}
                   {source.fetchedAt ? ` · fetched ${source.fetchedAt}` : ""}
                   {source.sourceUrl ? ` · ${source.sourceUrl}` : ""}
                   {source.errorMessage ? ` · ${source.errorMessage}` : ""}
@@ -568,23 +635,34 @@ export function PreparePanel({
                   mt="xs"
                   radius="xl"
                   variant="light"
-                  disabled={disabled || busy}
+                  disabled={disabled || busy || source.status === "processing"}
                   onClick={() => {
                     void run(async () => {
-                      if (!prep.draftId) {
-                        return;
-                      }
+                      const draftId = prep.draftId ?? (await ensureDraft());
+                      setSessionSources((current) =>
+                        current.map((entry) =>
+                          entry.id === source.id
+                            ? { ...entry, status: "processing", errorMessage: null }
+                            : entry,
+                        ),
+                      );
                       try {
-                        await indexSessionSource(prep.draftId, source.id);
+                        await indexSessionSource(draftId, source.id);
                       } catch {
                         // The source card shows the failed status and error.
                       } finally {
-                        await refresh(prep.draftId);
+                        await refresh(draftId);
                       }
                     });
                   }}
                 >
-                  {source.status === "failed" ? "Retry" : "Process and index"}
+                  {source.status === "failed"
+                    ? "Retry"
+                    : source.status === "ready"
+                      ? "Re-index"
+                      : source.status === "processing"
+                        ? "Indexing…"
+                        : "Process and index"}
                 </Button>
                 <Button
                   mt="xs"
@@ -685,6 +763,19 @@ export function PreparePanel({
       ) : null}
     </div>
   );
+}
+
+function statusLabel(status: PublicKnowledgeSource["status"]): string {
+  switch (status) {
+    case "pending":
+      return "Not indexed yet";
+    case "processing":
+      return "Indexing…";
+    case "ready":
+      return "Ready";
+    case "failed":
+      return "Failed";
+  }
 }
 
 function draftBody(prep: PrepState): Record<string, unknown> {

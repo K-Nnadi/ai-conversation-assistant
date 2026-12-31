@@ -29,6 +29,7 @@ export class KnowledgeService {
   ) {}
 
   async list(userId: string): Promise<PublicKnowledgeSource[]> {
+    await this.recoverInterrupted(userId);
     return (await this.store.list(userId)).map(toPublicSource);
   }
 
@@ -39,7 +40,6 @@ export class KnowledgeService {
   ): Promise<PublicKnowledgeSource> {
     await this.ensureUser(userId, displayName);
     const input = knowledgeUploadSchema.parse(raw);
-    await this.assertCapacity(userId);
     const bytes = decodeBase64Bytes(input.contentBase64);
     const validation = validateUpload({
       filename: input.filename,
@@ -50,6 +50,17 @@ export class KnowledgeService {
       throw new Error(validation.message);
     }
 
+    const existing = await this.findReusableFile(
+      userId,
+      input.filename,
+      validation.byteSize,
+      bytes,
+    );
+    if (existing) {
+      return toPublicSource(existing);
+    }
+
+    await this.assertCapacity(userId);
     const now = new Date().toISOString();
     const source = {
       id: randomUUID(),
@@ -81,6 +92,12 @@ export class KnowledgeService {
   ): Promise<PublicKnowledgeSource> {
     await this.ensureUser(userId, displayName);
     const input = knowledgeUrlSchema.parse(raw);
+    const existing = (await this.store.list(userId)).find(
+      (source) => source.kind === "url" && source.sourceUrl === input.url,
+    );
+    if (existing) {
+      return toPublicSource(existing);
+    }
     await this.assertCapacity(userId);
     const now = new Date().toISOString();
     const source = {
@@ -108,6 +125,8 @@ export class KnowledgeService {
 
   async index(userId: string, id: string): Promise<PublicKnowledgeSource> {
     const source = await this.requireOwned(userId, id);
+    const storedBytes = source.contentBytes ? source.contentBytes.slice() : null;
+    source.contentBytes = storedBytes;
     source.status = "processing";
     source.errorMessage = null;
     source.updatedAt = new Date().toISOString();
@@ -121,6 +140,7 @@ export class KnowledgeService {
       }
       const checksum = checksumText(extracted);
       const nextVersion = source.version + 1;
+      source.contentBytes = storedBytes;
       source.extractedText = extracted;
       source.status = "ready";
       source.errorMessage = null;
@@ -142,13 +162,18 @@ export class KnowledgeService {
       await this.store.save(source);
       return toPublicSource(source);
     } catch (error) {
+      source.contentBytes = storedBytes;
       source.status = "failed";
       source.extractedText = null;
       source.errorMessage =
         error instanceof Error ? error.message : "Indexing failed.";
       source.updatedAt = new Date().toISOString();
-      await this.store.replaceChunks(source.id, []);
-      await this.store.save(source);
+      try {
+        await this.store.replaceChunks(source.id, []);
+        await this.store.save(source);
+      } catch {
+        // Keep the thrown indexing error even if the failed status cannot be saved.
+      }
       throw new Error(source.errorMessage);
     }
   }
@@ -277,6 +302,7 @@ export class KnowledgeService {
       }
     >
   > {
+    await this.recoverInterrupted(userId);
     if (!this.dataSource) {
       const sources = await this.store.list(userId);
       return sources.map((source) => ({
@@ -386,15 +412,51 @@ export class KnowledgeService {
     if (!source.contentBytes || !source.originalFilename) {
       throw new ExtractError("The uploaded file is missing.");
     }
+    const bytes = source.contentBytes.slice();
     const validation = validateUpload({
       filename: source.originalFilename,
       mimeType: source.mimeType ?? undefined,
-      bytes: source.contentBytes,
+      bytes,
     });
     if (!validation.ok) {
       throw new Error(validation.message);
     }
-    return extractUploadText(validation.extension, source.contentBytes);
+    return extractUploadText(validation.extension, bytes);
+  }
+
+  private async recoverInterrupted(userId: string): Promise<void> {
+    const staleBefore = Date.now() - 60_000;
+    for (const source of await this.store.list(userId)) {
+      if (source.status !== "processing") {
+        continue;
+      }
+      if (Date.parse(source.updatedAt) > staleBefore) {
+        continue;
+      }
+      source.status = "failed";
+      source.errorMessage = "Indexing was interrupted. Retry processing.";
+      source.updatedAt = new Date().toISOString();
+      await this.store.save(source);
+    }
+  }
+
+  private async findReusableFile(
+    userId: string,
+    filename: string,
+    byteSize: number,
+    bytes: Uint8Array,
+  ) {
+    const sources = await this.store.list(userId);
+    return (
+      sources.find(
+        (source) =>
+          source.kind === "file" &&
+          source.originalFilename === filename &&
+          source.byteSize === byteSize &&
+          source.contentBytes !== null &&
+          sameBytes(source.contentBytes, bytes),
+      ) ?? null
+    );
   }
 
   private async requireOwned(userId: string, id: string) {
@@ -417,4 +479,16 @@ export class KnowledgeService {
     }
     await persistUser(this.dataSource, userId, displayName);
   }
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) {
+    return false;
+  }
+  for (let index = 0; index < left.byteLength; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+  return true;
 }
