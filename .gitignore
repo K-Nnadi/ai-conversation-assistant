@@ -22,6 +22,8 @@ apps/mobile/web-build/
 .env
 .env.*
 !.env.example
+.conversation-assistant/
+credentials.json
 
 # Logs and coverage
 *.log

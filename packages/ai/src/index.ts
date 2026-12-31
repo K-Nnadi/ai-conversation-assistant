@@ -12,7 +12,13 @@ export { TranscriptionUnavailableError } from "./types";
 export { DeepgramTranscriptionProvider } from "./deepgram";
 export { OpenAiTranscriptionProvider } from "./openai";
 export { WindowsSpeechTranscriptionProvider } from "./windows-speech";
-export { selectTranscriptionProvider, type ProviderEnv } from "./select-provider";
+export {
+  mergeProviderEnv,
+  selectTranscriptionProvider,
+  type ProviderEnv,
+  type SavedTranscriptionSettings,
+} from "./select-provider";
+export { maskSecret } from "./mask";
 export {
   decodeBase64Pcm,
   encodeBase64Pcm,

@@ -26,4 +26,13 @@ describe("provider selection", () => {
     });
     expect(provider.name).toBe("openai");
   });
+
+  test("lets an explicit provider override auto selection", () => {
+    const provider = selectTranscriptionProvider({
+      TRANSCRIPTION_PROVIDER: "openai",
+      DEEPGRAM_API_KEY: "dg_test",
+      OPENAI_API_KEY: "sk_test",
+    });
+    expect(provider.name).toBe("openai");
+  });
 });

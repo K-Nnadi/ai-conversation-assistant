@@ -4,9 +4,11 @@ A desktop session now streams captured system audio to the local API and renders
 
 ## Provider choice
 
-Provider credentials stay on the API. The desktop client never receives `DEEPGRAM_API_KEY` or `OPENAI_API_KEY`.
+Provider credentials stay on the API. The desktop client never receives the full `DEEPGRAM_API_KEY` or `OPENAI_API_KEY`.
 
-Selection order when `TRANSCRIPTION_PROVIDER=auto`:
+You can enter a key from the overlay settings gear. The overlay sends the key to the local API, which stores it on this machine and later returns only whether a key is set plus a masked hint. You can also set the environment variables below. Saved overlay keys take precedence over environment keys.
+
+Selection order when the provider is `auto`:
 
 1. **Deepgram** streaming (`DEEPGRAM_API_KEY`) — low-latency live STT with interim results.
 2. **OpenAI** realtime transcription (`OPENAI_API_KEY`) — used when Deepgram is not configured.
@@ -34,7 +36,8 @@ bun run dev:api
 bun run dev:desktop
 ```
 
-5. Confirm permission, choose the output device, and press Start. The overlay meters audio and shows live transcript lines.
+5. Optional: open the settings gear, choose Deepgram or OpenAI, paste the API key, and save. Clear key removes the saved secret.
+6. Confirm permission, choose the output device, and press Start. The overlay meters audio and shows live transcript lines.
 
 Development auth is `POST /v1/auth/dev`. Production Firebase Auth is still deferred.
 

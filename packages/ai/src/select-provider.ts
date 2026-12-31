@@ -12,6 +12,28 @@ export interface ProviderEnv {
   OPENAI_API_KEY?: string;
 }
 
+export interface SavedTranscriptionSettings {
+  provider?: string;
+  deepgramApiKey?: string;
+  openaiApiKey?: string;
+}
+
+export function mergeProviderEnv(
+  saved: SavedTranscriptionSettings = {},
+  env: ProviderEnv = {
+    TRANSCRIPTION_PROVIDER: process.env.TRANSCRIPTION_PROVIDER,
+    DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+  },
+): ProviderEnv {
+  return {
+    TRANSCRIPTION_PROVIDER:
+      saved.provider?.trim() || env.TRANSCRIPTION_PROVIDER || "auto",
+    DEEPGRAM_API_KEY: saved.deepgramApiKey?.trim() || env.DEEPGRAM_API_KEY,
+    OPENAI_API_KEY: saved.openaiApiKey?.trim() || env.OPENAI_API_KEY,
+  };
+}
+
 export function selectTranscriptionProvider(
   env: ProviderEnv = {
     TRANSCRIPTION_PROVIDER: process.env.TRANSCRIPTION_PROVIDER,

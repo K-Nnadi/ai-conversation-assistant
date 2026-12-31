@@ -1,11 +1,9 @@
 import {
-  Badge,
   Button,
   Group,
   ScrollArea,
   Select,
   Slider,
-  Stack,
   Switch,
   Text,
   Title,
@@ -26,6 +24,7 @@ import {
   type OutputDevice,
 } from "./capture";
 import { SessionClient } from "./session-client";
+import { SettingsPanel } from "./SettingsPanel";
 import {
   applySessionEvent,
   emptyTranscriptState,
@@ -71,6 +70,7 @@ export function App() {
   const [transcript, setTranscript] = useState<TranscriptViewState>(emptyTranscriptState);
   const [linkStatus, setLinkStatus] = useState("offline");
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const clientRef = useRef<SessionClient | null>(null);
   const pumpRef = useRef<number | null>(null);
 
@@ -201,197 +201,231 @@ export function App() {
   const paused = snapshot.status === "paused";
   const active = capturing || paused;
 
+  const dark = colorScheme === "dark";
+
   return (
     <div className="overlay-shell">
       <div
         className="overlay-card"
         style={{
           opacity: opacity / 100,
-          background:
-            colorScheme === "dark"
-              ? "rgba(16, 22, 30, 0.92)"
-              : "rgba(248, 250, 252, 0.94)",
-          color: colorScheme === "dark" ? "#f4f7fb" : "#12202e",
+          background: dark ? "rgba(28, 28, 30, 0.88)" : "rgba(242, 242, 247, 0.9)",
+          color: dark ? "#f5f5f7" : "#1c1c1e",
         }}
       >
         <Group
           justify="space-between"
           px="md"
-          py="sm"
+          pt="md"
+          pb="xs"
           className="drag-region"
           data-tauri-drag-region
         >
           <div data-tauri-drag-region>
-            <Title order={4} data-tauri-drag-region>
-              Conversation Assistant
+            <Title order={3} className="nav-title" data-tauri-drag-region>
+              Assistant
             </Title>
             <Text size="xs" c="dimmed" data-tauri-drag-region>
-              Authorised system-audio capture
+              Live conversation
             </Text>
           </div>
-          <Badge color={statusColor(snapshot.status)} variant="filled">
-            {snapshot.status}
-          </Badge>
+          <Group gap="xs">
+            <span className="status-pill" style={{ background: statusColor(snapshot.status) === "gray" ? "rgba(142,142,147,0.28)" : undefined, color: statusColor(snapshot.status) === "teal" ? "#30d158" : statusColor(snapshot.status) === "yellow" ? "#ffd60a" : statusColor(snapshot.status) === "red" ? "#ff453a" : undefined }}>
+              {snapshot.status}
+            </span>
+            <button
+              type="button"
+              className="gear-button"
+              aria-label="Open settings"
+              onClick={() => setSettingsOpen(true)}
+              disabled={active}
+            >
+              ⚙
+            </button>
+          </Group>
         </Group>
 
-        <Stack gap="sm" px="md" pb="md" style={{ flex: 1, minHeight: 0 }}>
-          <Text size="sm">
-            Capture starts only after you confirm permission and press Start.
-            Audio is streamed for live transcription and is not written to disk.
-          </Text>
-
-          <Select
-            label="Output device"
-            placeholder={devices.length ? "Select a device" : "No output devices"}
-            data={devices.map((device) => ({
-              value: device.id,
-              label: device.isDefault ? `${device.name} (default)` : device.name,
-            }))}
-            value={deviceId}
-            onChange={(value) => {
-              if (value) {
-                setDeviceId(value);
-              }
-            }}
-            disabled={active || devices.length === 0}
-            searchable
-            onDropdownOpen={() => {
-              void refreshDevices();
-            }}
-          />
-          {devices.length === 0 ? (
-            <Text size="sm" c="orange">
-              No output device is available. Windows needs a playback endpoint
-              before loopback capture can start.
+        {settingsOpen ? (
+          <SettingsPanel onClose={() => setSettingsOpen(false)} />
+        ) : (
+          <div className="ios-scroll">
+            <Text className="footnote" mb="sm">
+              Capture starts after you confirm permission and press Start. Audio
+              is streamed for transcription and is not written to disk.
             </Text>
-          ) : null}
 
-          <div>
-            <Group justify="space-between" mb={6}>
-              <Text size="sm">Live level</Text>
-              <Text size="xs" c="dimmed">
-                peak {snapshot.peak.toFixed(3)} · rms {snapshot.rms.toFixed(3)}
+            <div className="ios-section">
+              <div className="section-label">Audio</div>
+              <div className="grouped">
+                <div className="grouped-row">
+                  <Select
+                    label="Output"
+                    variant="unstyled"
+                    placeholder={devices.length ? "Select a device" : "No output devices"}
+                    data={devices.map((device) => ({
+                      value: device.id,
+                      label: device.isDefault ? `${device.name} (default)` : device.name,
+                    }))}
+                    value={deviceId}
+                    onChange={(value) => {
+                      if (value) {
+                        setDeviceId(value);
+                      }
+                    }}
+                    disabled={active || devices.length === 0}
+                    searchable
+                    onDropdownOpen={() => {
+                      void refreshDevices();
+                    }}
+                  />
+                </div>
+                <div className="grouped-row">
+                  <Group justify="space-between" mb={6}>
+                    <Text size="sm">Level</Text>
+                    <Text size="xs" c="dimmed">
+                      {snapshot.peak.toFixed(2)}
+                    </Text>
+                  </Group>
+                  <div className="meter-track">
+                    <div className="meter-fill" style={{ width: meterWidth }} />
+                  </div>
+                </div>
+              </div>
+              {devices.length === 0 ? (
+                <Text className="footnote" c="orange">
+                  No playback device is available yet.
+                </Text>
+              ) : null}
+            </div>
+
+            <div className="ios-section">
+              <Group justify="space-between" className="section-label">
+                <span>Transcript</span>
+                <span>
+                  {linkStatus}
+                  {transcript.usageAudioMs
+                    ? ` · ${(transcript.usageAudioMs / 1000).toFixed(0)}s`
+                    : ""}
+                </span>
+              </Group>
+              <div className="grouped">
+                <ScrollArea className="transcript-scroll" type="auto">
+                  {transcript.lines.length === 0 && !transcript.partial ? (
+                    <Text size="sm" c="dimmed">
+                      {capturing ? "Listening…" : "Transcript appears here."}
+                    </Text>
+                  ) : null}
+                  {transcript.lines.map((line) => (
+                    <Text key={line.segmentId} size="sm" className="transcript-bubble">
+                      {line.text}
+                    </Text>
+                  ))}
+                  {transcript.partial ? (
+                    <Text size="sm" className="transcript-bubble partial">
+                      {transcript.partial.text}
+                    </Text>
+                  ) : null}
+                </ScrollArea>
+              </div>
+            </div>
+
+            <div className="ios-section">
+              <div className="section-label">Session</div>
+              <div className="grouped">
+                <div className="grouped-row">
+                  <Switch
+                    label="I have permission to capture this audio"
+                    checked={consent}
+                    onChange={(event) => setConsent(event.currentTarget.checked)}
+                    disabled={active}
+                  />
+                </div>
+                <div className="grouped-row">
+                  <Switch
+                    label="Save transcript history"
+                    checked={saveHistory}
+                    onChange={(event) => setSaveHistory(event.currentTarget.checked)}
+                    disabled={active}
+                  />
+                </div>
+                <div className="grouped-row">
+                  <Switch
+                    label="Dark appearance"
+                    checked={dark}
+                    onChange={(event) =>
+                      setColorScheme(event.currentTarget.checked ? "dark" : "light")
+                    }
+                  />
+                </div>
+                <div className="grouped-row">
+                  <Text size="sm" mb={6}>
+                    Opacity
+                  </Text>
+                  <Slider
+                    min={40}
+                    max={100}
+                    value={opacity}
+                    onChange={setOpacity}
+                    label={(value) => `${value}%`}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <Text className="footnote">
+              {snapshot.framesCaptured} frames
+              {snapshot.overruns ? ` · ${snapshot.overruns} overruns` : ""}
+              {snapshot.deviceName ? ` · ${snapshot.deviceName}` : ""}
+            </Text>
+            {snapshot.error ? (
+              <Text size="sm" c="red" mt="xs">
+                {snapshot.error}
               </Text>
-            </Group>
-            <div className="meter-track">
-              <div className="meter-fill" style={{ width: meterWidth }} />
+            ) : null}
+            {sessionError ? (
+              <Text size="sm" c="red" mt="xs">
+                {sessionError}
+              </Text>
+            ) : null}
+            {transcript.error ? (
+              <Text size="sm" c="red" mt="xs">
+                {transcript.error}
+              </Text>
+            ) : null}
+          </div>
+        )}
+        {settingsOpen ? null : (
+          <div className="action-dock">
+            <div className="ios-actions">
+              <Button
+                onClick={() => {
+                  void handleStart();
+                }}
+                disabled={!consent || busy || capturing || paused || devices.length === 0}
+              >
+                Start
+              </Button>
+              <Button
+                variant="light"
+                onClick={() => {
+                  void handlePauseOrResume();
+                }}
+                disabled={busy || (!capturing && !paused)}
+              >
+                {paused ? "Resume" : "Pause"}
+              </Button>
+              <Button
+                color="red"
+                onClick={() => {
+                  void handleStop();
+                }}
+                disabled={busy || snapshot.status === "idle"}
+              >
+                Stop
+              </Button>
             </div>
           </div>
-
-          <div className="transcript-panel">
-            <Group justify="space-between" mb={6}>
-              <Text size="sm">Live transcript</Text>
-              <Text size="xs" c="dimmed">
-                {linkStatus}
-                {transcript.usageAudioMs
-                  ? ` · ${(transcript.usageAudioMs / 1000).toFixed(1)}s`
-                  : ""}
-              </Text>
-            </Group>
-            <ScrollArea className="transcript-scroll" type="auto">
-              {transcript.lines.length === 0 && !transcript.partial ? (
-                <Text size="sm" c="dimmed">
-                  {capturing
-                    ? "Listening for speech…"
-                    : "Start a session to see partial and final transcript lines."}
-                </Text>
-              ) : null}
-              {transcript.lines.map((line) => (
-                <Text key={line.segmentId} size="sm" className="transcript-final">
-                  {line.text}
-                </Text>
-              ))}
-              {transcript.partial ? (
-                <Text size="sm" c="dimmed" fs="italic" className="transcript-partial">
-                  {transcript.partial.text}
-                </Text>
-              ) : null}
-            </ScrollArea>
-          </div>
-
-          <div>
-            <Text size="sm" mb={6}>
-              Overlay opacity
-            </Text>
-            <Slider
-              min={40}
-              max={100}
-              value={opacity}
-              onChange={setOpacity}
-              label={(value) => `${value}%`}
-            />
-          </div>
-
-          <Switch
-            label="I have permission to capture this conversation audio"
-            checked={consent}
-            onChange={(event) => setConsent(event.currentTarget.checked)}
-            disabled={active}
-          />
-          <Switch
-            label="Save transcript history for this session"
-            checked={saveHistory}
-            onChange={(event) => setSaveHistory(event.currentTarget.checked)}
-            disabled={active}
-          />
-          <Switch
-            label="Dark theme"
-            checked={colorScheme === "dark"}
-            onChange={(event) =>
-              setColorScheme(event.currentTarget.checked ? "dark" : "light")
-            }
-          />
-
-          <Group grow>
-            <Button
-              onClick={() => {
-                void handleStart();
-              }}
-              disabled={!consent || busy || capturing || paused || devices.length === 0}
-            >
-              Start
-            </Button>
-            <Button
-              variant="light"
-              onClick={() => {
-                void handlePauseOrResume();
-              }}
-              disabled={busy || (!capturing && !paused)}
-            >
-              {paused ? "Resume" : "Pause"}
-            </Button>
-            <Button
-              color="red"
-              onClick={() => {
-                void handleStop();
-              }}
-              disabled={busy || snapshot.status === "idle"}
-            >
-              Stop
-            </Button>
-          </Group>
-
-          <Text size="xs" c="dimmed">
-            Frames {snapshot.framesCaptured} · queue overruns {snapshot.overruns}
-            {snapshot.pcmOverruns ? ` · pcm drops ${snapshot.pcmOverruns}` : ""}
-            {snapshot.deviceName ? ` · ${snapshot.deviceName}` : ""}
-          </Text>
-          {snapshot.error ? (
-            <Text size="sm" c="red">
-              {snapshot.error}
-            </Text>
-          ) : null}
-          {sessionError ? (
-            <Text size="sm" c="red">
-              {sessionError}
-            </Text>
-          ) : null}
-          {transcript.error ? (
-            <Text size="sm" c="red">
-              {transcript.error}
-            </Text>
-          ) : null}
-        </Stack>
+        )}
       </div>
     </div>
   );

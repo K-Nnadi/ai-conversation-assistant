@@ -18,7 +18,7 @@ bun run typecheck
 
 ## API and overlay
 
-Copy the variables from [`.env.example`](.env.example). The API needs `DATABASE_URL`. Transcription uses `DEEPGRAM_API_KEY` or `OPENAI_API_KEY` when present. Without a paid key, the Windows API falls back to local Microsoft speech recognition.
+Copy the variables from [`.env.example`](.env.example). The API needs `DATABASE_URL`. You can enter a Deepgram or OpenAI key in the overlay settings gear, or set `DEEPGRAM_API_KEY` / `OPENAI_API_KEY` in the environment. Without a paid key, the Windows API falls back to local Microsoft speech recognition.
 
 ```bash
 bun run migrate

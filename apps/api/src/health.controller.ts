@@ -1,13 +1,16 @@
 import { Controller, Get } from "@nestjs/common";
-import { selectTranscriptionProvider } from "@conversation-assistant/ai";
+import { CredentialStore } from "./settings/credential-store";
 
 @Controller()
 export class HealthController {
+  constructor(private readonly credentials: CredentialStore) {}
+
   @Get("/health")
-  health() {
+  async health() {
+    await this.credentials.load();
     let transcriptionProvider = "unavailable";
     try {
-      transcriptionProvider = selectTranscriptionProvider().name;
+      transcriptionProvider = this.credentials.resolveProvider().name;
     } catch {
       transcriptionProvider = "unavailable";
     }

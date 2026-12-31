@@ -14,12 +14,12 @@ Working name: `conversation-assistant`. The product brand is still undecided.
 
 - **Development auth:** Local HMAC tokens from `POST /v1/auth/dev`. Firebase remains deferred.
 - **Realtime:** Authenticated WebSocket at `/v1/realtime` for PCM uplink and ordered session events, with resume from the last acknowledged sequence.
-- **Transcription providers:** Deepgram when `DEEPGRAM_API_KEY` is set, otherwise OpenAI when `OPENAI_API_KEY` is set, otherwise Windows speech recognition on Windows. Keys stay on the API.
+- **Transcription providers:** Deepgram when a Deepgram key is available, otherwise OpenAI when an OpenAI key is available, otherwise Windows speech recognition on Windows. Keys may come from overlay settings or environment variables and stay on the API.
 - **History:** Durable transcript events and segments are stored only when the session history preference is `save`. Raw audio is never retained.
 - **Usage:** Audio milliseconds and transcription units are metered per session.
 - **Explicit session start:** Capture never begins on launch. The user must confirm permission and press Start.
 - **No Redis:** Distributed coordination is deferred until a single realtime instance is insufficient.
-- **Secrets:** Provider keys and entitlements stay off the desktop client.
+- **Secrets:** Provider keys and entitlements stay off the desktop client. Overlay settings send a key to the local API; the client never stores the raw key.
 
 ## Deferred
 
