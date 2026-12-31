@@ -1,6 +1,8 @@
 import { Button, Checkbox, Select, Text, TextInput, Textarea } from "@mantine/core";
 import { SESSION_MODE_LABELS, type SessionMode } from "@conversation-assistant/shared";
-import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
   attachSessionSource,
   createDraft,
@@ -14,6 +16,16 @@ import {
   type PublicKnowledgeSource,
   type ReadinessItem,
 } from "./api";
+import {
+  ATTACHMENT_ACCEPT,
+  emptyDropError,
+  isPointInRect,
+  payloadFromBrowserFile,
+  payloadFromDroppedPathFile,
+  physicalToCssPoint,
+  type AttachmentPayload,
+  type DroppedPathFile,
+} from "./attachment-drop";
 import type { PrepState } from "./prep-state";
 import type { DraftSession } from "./api";
 
@@ -40,6 +52,17 @@ export function PreparePanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [readiness, setReadiness] = useState<ReadinessItem[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const dropZoneRef = useRef<HTMLDivElement | null>(null);
+  const prepareRootRef = useRef<HTMLDivElement | null>(null);
+  const dropBusyRef = useRef(false);
+  const dropDisabledRef = useRef(disabled);
+  const attachDroppedPathsRef = useRef<(paths: string[]) => Promise<void>>(
+    async () => undefined,
+  );
+  const lastDropAtRef = useRef(0);
+  dropDisabledRef.current = disabled || busy;
+  dropBusyRef.current = busy;
 
   async function ensureDraft(next: PrepState = prep): Promise<string> {
     if (next.draftId) {
@@ -83,6 +106,65 @@ export function PreparePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    function preventWindowDrop(event: Event) {
+      event.preventDefault();
+    }
+    window.addEventListener("dragover", preventWindowDrop);
+    window.addEventListener("drop", preventWindowDrop);
+    return () => {
+      window.removeEventListener("dragover", preventWindowDrop);
+      window.removeEventListener("drop", preventWindowDrop);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) {
+      return;
+    }
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === "leave") {
+          setDragOver(false);
+          return;
+        }
+        if (payload.type === "enter" || payload.type === "over") {
+          highlightDropZone(payload.position.x, payload.position.y);
+          return;
+        }
+        setDragOver(false);
+        if (dropDisabledRef.current || dropBusyRef.current) {
+          return;
+        }
+        if (
+          payload.paths.length > 0 &&
+          !dropTargetContains(payload.position.x, payload.position.y)
+        ) {
+          return;
+        }
+        void attachDroppedPathsRef.current(payload.paths);
+      })
+      .then((stop) => {
+        if (cancelled) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+      })
+      .catch(() => {
+        setError("Dropped files could not be read in this window.");
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+    // Native OS drops are window-scoped; keep one listener while preparation is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
@@ -104,27 +186,135 @@ export function PreparePanel({
     await refresh(draftId);
   }
 
+  async function attachPayloads(payloads: AttachmentPayload[]) {
+    const draftId = await ensureDraft();
+    for (const payload of payloads) {
+      await attachSessionSource(draftId, {
+        filename: payload.filename,
+        mimeType: payload.mimeType,
+        contentBase64: payload.contentBase64,
+      });
+    }
+    await refresh(draftId);
+    setNotice("File attached to this session. Process and index it before starting.");
+  }
+
   async function onFile(file: File | undefined) {
     if (!file) {
       return;
     }
     await run(async () => {
-      const draftId = await ensureDraft();
-      const contentBase64 = await readFileAsBase64(file);
-      await attachSessionSource(draftId, {
-        filename: file.name,
-        mimeType: file.type || undefined,
-        contentBase64,
-      });
-      await refresh(draftId);
-      setNotice("File attached to this session. Process and index it before starting.");
+      await attachPayloads([await payloadFromBrowserFile(file)]);
     });
+  }
+
+  function claimDrop(): boolean {
+    const now = Date.now();
+    if (now - lastDropAtRef.current < 750) {
+      return false;
+    }
+    lastDropAtRef.current = now;
+    return true;
+  }
+
+  async function attachBrowserFiles(files: File[]) {
+    if (!claimDrop()) {
+      return;
+    }
+    const empty = emptyDropError(files.length);
+    if (empty) {
+      setError(empty);
+      setNotice(null);
+      return;
+    }
+    await run(async () => {
+      const payloads: AttachmentPayload[] = [];
+      for (const file of files) {
+        payloads.push(await payloadFromBrowserFile(file));
+      }
+      await attachPayloads(payloads);
+    });
+  }
+
+  async function attachDroppedPaths(paths: string[]) {
+    if (!claimDrop()) {
+      return;
+    }
+    const empty = emptyDropError(paths.length);
+    if (empty) {
+      setError(empty);
+      setNotice(null);
+      return;
+    }
+    await run(async () => {
+      const payloads: AttachmentPayload[] = [];
+      for (const path of paths) {
+        const dropped = await invoke<DroppedPathFile>("read_dropped_attachment", {
+          path,
+        });
+        payloads.push(payloadFromDroppedPathFile(dropped));
+      }
+      await attachPayloads(payloads);
+    });
+  }
+  attachDroppedPathsRef.current = attachDroppedPaths;
+
+  function dropTargetContains(physicalX: number, physicalY: number): boolean {
+    const point = physicalToCssPoint(
+      physicalX,
+      physicalY,
+      window.devicePixelRatio,
+    );
+    const zone = dropZoneRef.current?.getBoundingClientRect();
+    if (zone && isPointInRect(point.x, point.y, zone)) {
+      return true;
+    }
+    const root = prepareRootRef.current?.getBoundingClientRect();
+    return Boolean(root && isPointInRect(point.x, point.y, root));
+  }
+
+  function highlightDropZone(physicalX: number, physicalY: number) {
+    const point = physicalToCssPoint(
+      physicalX,
+      physicalY,
+      window.devicePixelRatio,
+    );
+    const zone = dropZoneRef.current?.getBoundingClientRect();
+    setDragOver(Boolean(zone && isPointInRect(point.x, point.y, zone)));
+  }
+
+  function onHtmlDragOver(event: DragEvent<HTMLDivElement>) {
+    if (![...event.dataTransfer.types].includes("Files")) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (!disabled && !busy) {
+      setDragOver(true);
+    }
+  }
+
+  function onHtmlDragLeave(event: DragEvent<HTMLDivElement>) {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) {
+      return;
+    }
+    setDragOver(false);
+  }
+
+  function onHtmlDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragOver(false);
+    if (disabled || busy) {
+      return;
+    }
+    void attachBrowserFiles(Array.from(event.dataTransfer.files ?? []));
   }
 
   const failedSources = sessionSources.filter((source) => source.status === "failed");
 
   return (
-    <div className="ios-scroll">
+    <div className="ios-scroll" ref={prepareRootRef}>
       <Text className="footnote" mb="sm">
         Prepare a saved draft before the call. Preparation never starts audio
         capture. Materials are treated as untrusted reference data.
@@ -261,16 +451,31 @@ export function PreparePanel({
         <div className="section-label">Attachments and URLs</div>
         <div className="grouped">
           <div className="grouped-row">
-            <input
-              type="file"
-              accept=".pdf,.docx,.md,.markdown,.txt,application/pdf,text/plain,text/markdown"
-              disabled={disabled || busy}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                void onFile(file);
-              }}
-            />
+            <div
+              ref={dropZoneRef}
+              className={`drop-zone${dragOver ? " drop-zone-active" : ""}`}
+              onDragEnter={onHtmlDragOver}
+              onDragOver={onHtmlDragOver}
+              onDragLeave={onHtmlDragLeave}
+              onDrop={onHtmlDrop}
+            >
+              {dragOver ? (
+                <div className="drop-overlay">Drop to attach</div>
+              ) : null}
+              <Text size="sm" mb="xs">
+                Drop a PDF, Word, Markdown, or text file here, or choose a file.
+              </Text>
+              <input
+                type="file"
+                accept={ATTACHMENT_ACCEPT}
+                disabled={disabled || busy}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  void onFile(file);
+                }}
+              />
+            </div>
             {error ? (
               <Text size="sm" c="red" mt="xs">
                 {error}
@@ -498,15 +703,3 @@ function draftBody(prep: PrepState): Record<string, unknown> {
   };
 }
 
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("The file could not be read."));
-    reader.onload = () => {
-      const result = String(reader.result ?? "");
-      const comma = result.indexOf(",");
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.readAsDataURL(file);
-  });
-}

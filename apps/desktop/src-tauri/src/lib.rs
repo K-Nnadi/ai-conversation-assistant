@@ -1,10 +1,12 @@
 mod capture;
+mod dropped_attachment;
 mod level;
 mod queue;
 mod resample;
 mod state;
 
 use capture::{CaptureEngine, CaptureSnapshot, OutputDevice, PcmChunk};
+use dropped_attachment::DroppedAttachment;
 use std::sync::Arc;
 use tauri::State;
 
@@ -46,6 +48,11 @@ fn drain_pcm_frames(engine: State<Arc<CaptureEngine>>) -> Vec<PcmChunk> {
     engine.drain_pcm_frames()
 }
 
+#[tauri::command]
+fn read_dropped_attachment(path: String) -> Result<DroppedAttachment, String> {
+    dropped_attachment::read_dropped_attachment(&path)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let engine = Arc::new(CaptureEngine::new());
@@ -70,7 +77,8 @@ pub fn run() {
             resume_capture,
             stop_capture,
             get_capture_snapshot,
-            drain_pcm_frames
+            drain_pcm_frames,
+            read_dropped_attachment
         ])
         .run(tauri::generate_context!())
         .expect("error while running Conversation Assistant");
