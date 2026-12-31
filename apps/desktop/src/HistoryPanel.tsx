@@ -178,7 +178,6 @@ export function HistoryPanel() {
                 className={`history-row${selected?.id === session.id ? " is-selected" : ""}`}
                 key={session.id}
                 aria-current={selected?.id === session.id ? "true" : undefined}
-                aria-label={`Open ${session.name || "Untitled session"}`}
                 onClick={() => {
                   void openSession(session.id);
                 }}
@@ -253,7 +252,6 @@ export function HistoryPanel() {
                   key={line.segmentId}
                   className="history-row"
                   onClick={() => seekTo(line.startedAtMs)}
-                  aria-label={`Play recording from ${formatMs(line.startedAtMs)}: ${line.text}`}
                 >
                   <Text size="sm" className="transcript-bubble">
                     {formatMs(line.startedAtMs)} · {line.text}

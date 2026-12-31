@@ -525,7 +525,7 @@ export function PreparePanel({
                 type="file"
                 accept={ATTACHMENT_ACCEPT}
                 disabled={disabled || busy}
-                aria-label="Choose a PDF, Word, Markdown, or text file"
+                aria-label="Choose file, PDF, Word, Markdown, or text"
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
@@ -600,7 +600,7 @@ export function PreparePanel({
                       radius="xl"
                       variant="light"
                       disabled={disabled || busy}
-                      aria-label={`Use ${source.title} in this session`}
+                      aria-label={`Use in this session: ${source.title}`}
                       onClick={() => {
                         void run(async () => {
                           const draftId = await ensureDraft();
@@ -653,7 +653,7 @@ export function PreparePanel({
                       : source.status === "ready"
                         ? "Re-index"
                         : source.status === "processing"
-                          ? "Indexing"
+                          ? "Indexing…"
                           : "Process and index"
                   } ${source.title}`}
                   onClick={() => {

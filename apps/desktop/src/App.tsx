@@ -397,8 +397,8 @@ export function App() {
             <button
               type="button"
               className={`gear-button${view === "prepare" && !settingsOpen ? " is-active" : ""}`}
-              aria-label="Open preparation"
-              title="Open preparation"
+              aria-label="Prepare, open preparation"
+              title="Prepare, open preparation"
               aria-pressed={view === "prepare" && !settingsOpen}
               onClick={() => {
                 setSettingsOpen(false);
@@ -413,8 +413,8 @@ export function App() {
             <button
               type="button"
               className={`gear-button${view === "history" && !settingsOpen ? " is-active" : ""}`}
-              aria-label="Open history"
-              title="Open history"
+              aria-label="History, open history"
+              title="History, open history"
               aria-pressed={view === "history" && !settingsOpen}
               onClick={() => {
                 setSettingsOpen(false);
@@ -429,11 +429,11 @@ export function App() {
             <button
               type="button"
               className={`gear-button${settingsOpen ? " is-active" : ""}`}
-              aria-label="Open settings"
+              aria-label="Settings, open settings"
               title={
                 active
-                  ? "Stop the session to open settings"
-                  : "Open settings"
+                  ? "Settings, stop the session to open settings"
+                  : "Settings, open settings"
               }
               aria-pressed={settingsOpen}
               aria-disabled={active}
@@ -452,8 +452,8 @@ export function App() {
             <button
               type="button"
               className="gear-button close-button"
-              aria-label="Close overlay"
-              title="Close overlay"
+              aria-label="Close, close overlay"
+              title="Close, close overlay"
               onClick={() => {
                 void handleClose();
               }}
@@ -585,8 +585,8 @@ export function App() {
                     void handleReply();
                   }}
                   disabled={!capturing || busy || transcript.lines.length === 0}
-                  title={replyBlockedReason ?? "Request a suggested reply"}
-                  aria-label="Request a suggested reply"
+                  title={replyBlockedReason ?? "Reply, request a suggested reply"}
+                  aria-label="Reply, request a suggested reply"
                 >
                   Reply
                 </button>
@@ -766,7 +766,7 @@ export function App() {
                     value={opacity}
                     onChange={setOpacity}
                     label={(value) => `${value}%`}
-                    thumbLabel="Overlay opacity"
+                    thumbLabel={`Opacity ${opacity}%`}
                     thumbProps={{ "aria-labelledby": "overlay-opacity-label" }}
                   />
                 </div>
