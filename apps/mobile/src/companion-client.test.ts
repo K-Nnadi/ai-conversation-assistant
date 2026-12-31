@@ -72,8 +72,10 @@ describe("companion client", () => {
     const first = sockets[0];
     expect(first?.url).toContain("sessionId=1");
     expect(first?.url).toContain("lastAcknowledgedSequence=4");
-    expect(first?.url).toContain("token=dev-token");
+    expect(first?.url).not.toContain("token=");
+    expect(first?.url).not.toContain("dev-token");
     first?.open();
+    expect(first?.sent[0]).toBe(JSON.stringify({ type: "auth", token: "dev-token" }));
     first?.message(
       JSON.stringify({
         sessionId: 1,

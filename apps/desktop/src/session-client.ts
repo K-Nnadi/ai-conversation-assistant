@@ -4,8 +4,10 @@ import {
 } from "@conversation-assistant/realtime-protocol";
 import type { SessionConfig } from "@conversation-assistant/shared";
 import {
+  displayNetworkUrl,
   inspectIncomingSessionMessage,
   logDesktopError,
+  logDesktopInfo,
   logDesktopWarning,
   logIncomingSessionFailure,
 } from "./session-log";
@@ -169,7 +171,6 @@ export class SessionClient {
     }
     this.socket?.close();
     const url = new URL("/v1/realtime", API_URL.replace("http", "ws"));
-    url.searchParams.set("token", this.token);
     url.searchParams.set("sessionId", String(this.sessionId));
     url.searchParams.set(
       "lastAcknowledgedSequence",
@@ -178,7 +179,13 @@ export class SessionClient {
     const socket = new WebSocket(url);
     this.socket = socket;
     this.onStatus("connecting");
+    logDesktopInfo("websocket connecting", { url: displayNetworkUrl(url.toString()) });
     socket.addEventListener("open", () => {
+      if (!this.token) {
+        socket.close();
+        return;
+      }
+      socket.send(JSON.stringify({ type: "auth", token: this.token }));
       this.onStatus("connected");
       this.flush();
     });
@@ -204,6 +211,10 @@ export class SessionClient {
       });
       if (this.closed) {
         this.onStatus("closed");
+        return;
+      }
+      if (event.code === 4401) {
+        this.onStatus("unauthorized");
         return;
       }
       this.onStatus("reconnecting");

@@ -1,9 +1,15 @@
+import {
+  parseNetworkDetailsMode,
+  type NetworkDetailsMode,
+} from "@conversation-assistant/shared";
+
 export interface ApiConfig {
   port: number;
   host: string;
   databaseUrl: string;
   devAuthSecret: string;
   corsOrigins: string[];
+  networkDetails: NetworkDetailsMode;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -21,5 +27,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),
+    networkDetails: parseNetworkDetailsMode(env.NETWORK_DETAILS),
   };
 }

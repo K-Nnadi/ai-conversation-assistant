@@ -16,10 +16,12 @@ export {
   AUDIO_UPLINK_QUEUE_LIMIT,
   ackMessageSchema,
   audioUplinkSchema,
+  authMessageSchema,
   clientRealtimeMessageSchema,
   resumeMessageSchema,
   type AckMessage,
   type AudioUplink,
+  type AuthMessage,
   type ClientRealtimeMessage,
   type ResumeMessage,
 } from "./client";

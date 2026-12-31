@@ -45,7 +45,7 @@ Development auth is `POST /v1/auth/dev`. Production Firebase Auth is still defer
 
 - `POST /v1/sessions` creates a session.
 - `POST /v1/sessions/:id/start|pause|resume|end` changes session state.
-- `GET /v1/realtime?token&sessionId&lastAcknowledgedSequence` upgrades to an authenticated WebSocket.
+- `GET /v1/realtime?sessionId&lastAcknowledgedSequence` upgrades to a WebSocket. The client then sends `{ "type": "auth", "token": "..." }` as the first message. The token is not placed in the URL.
 - The desktop sends `audio` frames and `ack` messages.
 - The API emits ordered session events, including `transcript.partial` and `transcript.final`.
 - After reconnect, the client resumes from the last acknowledged sequence. Interim events are not persisted.

@@ -27,6 +27,12 @@ export const resumeMessageSchema = z.object({
 });
 export type ResumeMessage = z.infer<typeof resumeMessageSchema>;
 
+export const authMessageSchema = z.object({
+  type: z.literal("auth"),
+  token: z.string().min(1),
+});
+export type AuthMessage = z.infer<typeof authMessageSchema>;
+
 export const clientRealtimeMessageSchema = z.discriminatedUnion("type", [
   audioUplinkSchema,
   ackMessageSchema,

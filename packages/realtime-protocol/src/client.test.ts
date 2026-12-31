@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clientRealtimeMessageSchema } from "./client";
+import { authMessageSchema, clientRealtimeMessageSchema } from "./client";
 
 describe("client realtime messages", () => {
   test("accepts an audio uplink frame", () => {
@@ -17,5 +17,19 @@ describe("client realtime messages", () => {
       lastAcknowledgedSequence: 4,
     });
     expect(parsed.type).toBe("resume");
+  });
+
+  test("accepts a first-message auth token and keeps it off later frames", () => {
+    const parsed = authMessageSchema.parse({
+      type: "auth",
+      token: "dev-token",
+    });
+    expect(parsed.token).toBe("dev-token");
+    expect(() =>
+      clientRealtimeMessageSchema.parse({
+        type: "auth",
+        token: "dev-token",
+      }),
+    ).toThrow();
   });
 });

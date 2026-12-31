@@ -7,6 +7,7 @@ class FakeSocket {
   static instances: FakeSocket[] = [];
   readonly url: string;
   readyState = 0;
+  sent: string[] = [];
   private readonly listeners = new Map<string, Listener[]>();
 
   constructor(url: string | URL) {
@@ -20,7 +21,9 @@ class FakeSocket {
     this.listeners.set(type, current);
   }
 
-  send(): void {}
+  send(data: string): void {
+    this.sent.push(data);
+  }
 
   close(): void {
     this.readyState = 3;
@@ -38,6 +41,7 @@ const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
 const originalError = console.error;
 const originalWarn = console.warn;
+const originalInfo = console.info;
 
 afterEach(() => {
   globalThis.WebSocket = originalWebSocket;
@@ -45,16 +49,21 @@ afterEach(() => {
   globalThis.window = originalWindow;
   console.error = originalError;
   console.warn = originalWarn;
+  console.info = originalInfo;
   FakeSocket.instances = [];
 });
 
 describe("SessionClient overlay logging", () => {
   test("keeps invalid-event status and logs schema failures", async () => {
     const errors: unknown[][] = [];
+    const infos: unknown[][] = [];
     console.error = (...args: unknown[]) => {
       errors.push(args);
     };
     console.warn = () => {};
+    console.info = (...args: unknown[]) => {
+      infos.push(args);
+    };
     globalThis.window = {
       setTimeout: () => 1,
       clearTimeout: () => {},
@@ -82,6 +91,11 @@ describe("SessionClient overlay logging", () => {
     await client.startExisting(7, {});
     const socket = FakeSocket.instances[0];
     expect(socket).toBeDefined();
+    expect(socket?.url).toContain("sessionId=7");
+    expect(socket?.url).not.toContain("token=");
+    expect(socket?.url).not.toContain("dev-token");
+    socket?.emit("open");
+    expect(socket?.sent[0]).toBe(JSON.stringify({ type: "auth", token: "dev-token" }));
     socket?.emit("message", {
       data: JSON.stringify({
         sessionId: "sess_old",
@@ -106,6 +120,6 @@ describe("SessionClient overlay logging", () => {
     expect(logged).toContain("transcript.final");
     expect(logged).not.toContain("secret transcript words");
     expect(logged).not.toContain("dev-token");
-    expect(socket?.url).toContain("token=dev-token");
+    expect(JSON.stringify(infos)).not.toContain("dev-token");
   });
 });

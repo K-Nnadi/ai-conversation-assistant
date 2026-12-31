@@ -2,6 +2,12 @@ import {
   sessionEventEnvelopeSchema,
   type SessionEventEnvelope,
 } from "@conversation-assistant/realtime-protocol";
+import {
+  ENCRYPTED_PLACEHOLDER,
+  parseNetworkDetailsMode,
+  redactNetworkUrl,
+  type NetworkDetailsMode,
+} from "@conversation-assistant/shared";
 
 const LOG_PREFIX = "[overlay]";
 const RAW_PREVIEW_LIMIT = 400;
@@ -17,6 +23,21 @@ export type IncomingSessionInspection =
       kind: "json" | "schema";
       details: Record<string, unknown>;
     };
+
+export function currentNetworkDetailsMode(): NetworkDetailsMode {
+  const viteEnv =
+    typeof import.meta !== "undefined"
+      ? (import.meta as ImportMeta & { env?: Record<string, string | undefined> })
+          .env
+      : undefined;
+  const processValue =
+    typeof process !== "undefined"
+      ? process.env.NETWORK_DETAILS ?? process.env.VITE_NETWORK_DETAILS
+      : undefined;
+  return parseNetworkDetailsMode(
+    processValue ?? viteEnv?.VITE_NETWORK_DETAILS ?? viteEnv?.NETWORK_DETAILS,
+  );
+}
 
 export function inspectIncomingSessionMessage(
   raw: string,
@@ -64,6 +85,17 @@ export function logIncomingSessionFailure(
   );
 }
 
+export function logDesktopInfo(
+  message: string,
+  details?: Record<string, unknown> | unknown,
+): void {
+  if (details === undefined) {
+    console.info(`${LOG_PREFIX} ${message}`);
+    return;
+  }
+  console.info(`${LOG_PREFIX} ${message}`, sanitizeLogValue(details));
+}
+
 export function logDesktopError(
   message: string,
   details?: Record<string, unknown> | unknown,
@@ -106,12 +138,11 @@ export function summarizeEnvelope(value: unknown): Record<string, unknown> {
   };
 }
 
-export function redactRawPreview(raw: string): string {
-  const redacted = raw
-    .replace(
-      /("(?:token|authorization|password|secret|apiKey|api_key)"\s*:\s*")([^"]*)(")/gi,
-      "$1[redacted]$3",
-    )
+export function redactRawPreview(
+  raw: string,
+  mode: NetworkDetailsMode = currentNetworkDetailsMode(),
+): string {
+  let redacted = raw
     .replace(
       /("(?:payload|pcm|pcmBase64|audio|audioBase64)"\s*:\s*")([^"]{24,})(")/gi,
       "$1[redacted audio]$3",
@@ -119,12 +150,26 @@ export function redactRawPreview(raw: string): string {
     .replace(
       /("(?:text|delta|excerpt)"\s*:\s*")([^"]*)(")/gi,
       "$1[redacted text]$3",
-    )
-    .replace(/([?&]token=)[^&]+/gi, "$1[redacted]");
+    );
+  if (mode !== "raw") {
+    redacted = redacted
+      .replace(
+        /("(?:token|authorization|password|secret|apiKey|api_key)"\s*:\s*")([^"]*)(")/gi,
+        `$1${ENCRYPTED_PLACEHOLDER}$3`,
+      )
+      .replace(
+        /([?&](?:token|access_token|refresh_token|authorization|api[_-]?key)=)[^&]*/gi,
+        `$1${ENCRYPTED_PLACEHOLDER}`,
+      );
+  }
   if (redacted.length <= RAW_PREVIEW_LIMIT) {
     return redacted;
   }
   return `${redacted.slice(0, RAW_PREVIEW_LIMIT)}…`;
+}
+
+export function displayNetworkUrl(url: string): string {
+  return redactNetworkUrl(url, currentNetworkDetailsMode());
 }
 
 function summarizeZodIssues(
@@ -169,9 +214,10 @@ function isSafeScalar(value: unknown): boolean {
 }
 
 function sanitizeLogValue(value: unknown, key?: string): unknown {
+  const mode = currentNetworkDetailsMode();
   if (typeof key === "string") {
-    if (SECRET_KEY_PATTERN.test(key)) {
-      return "[redacted]";
+    if (SECRET_KEY_PATTERN.test(key) && mode !== "raw") {
+      return ENCRYPTED_PLACEHOLDER;
     }
     if (AUDIO_KEY_PATTERN.test(key) && typeof value === "string") {
       return `[redacted audio length=${value.length}]`;
@@ -194,8 +240,13 @@ function sanitizeLogValue(value: unknown, key?: string): unknown {
     }
     return sanitized;
   }
-  if (typeof value === "string" && value.length > RAW_PREVIEW_LIMIT) {
-    return `${value.slice(0, RAW_PREVIEW_LIMIT)}…`;
+  if (typeof value === "string") {
+    const displayed =
+      mode === "raw" ? value : redactNetworkUrl(value, mode);
+    if (displayed.length > RAW_PREVIEW_LIMIT) {
+      return `${displayed.slice(0, RAW_PREVIEW_LIMIT)}…`;
+    }
+    return displayed;
   }
   return value;
 }

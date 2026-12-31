@@ -13,7 +13,7 @@ Use the same development user ID as the desktop overlay (`dev-user`) so both cli
 1. Start or prepare a session on the desktop.
 2. Sign in on the phone.
 3. Open the active session from the companion home screen.
-4. The phone subscribes to `/v1/realtime` with the session ID and last acknowledged sequence.
+4. The phone subscribes to `/v1/realtime` with the session ID and last acknowledged sequence, then sends the auth token as the first websocket message.
 5. Live question, answer, transcript, and translation appear when those events exist.
 6. If the socket drops, the app reconnects and catches up from the cursor without duplicating answers.
 

@@ -51,3 +51,11 @@ export {
   type KnowledgeUrlInput,
   type UploadValidationResult,
 } from "./knowledge";
+export {
+  ENCRYPTED_PLACEHOLDER,
+  maskSecretValue,
+  parseNetworkDetailsMode,
+  readNetworkDetailsMode,
+  redactNetworkUrl,
+  type NetworkDetailsMode,
+} from "./network-details";

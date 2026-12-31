@@ -37,7 +37,7 @@ describe("incoming session message inspection", () => {
       expect(String(inspection.details.rawPreview)).not.toContain(
         "super-secret-token",
       );
-      expect(String(inspection.details.rawPreview)).toContain("[redacted]");
+      expect(String(inspection.details.rawPreview)).toContain("[encrypted]");
     }
   });
 
@@ -115,11 +115,35 @@ describe("raw websocket preview redaction", () => {
         text: "spoken words",
       }),
     );
-    expect(preview).toContain("[redacted]");
+    expect(preview).toContain("[encrypted]");
     expect(preview).toContain("[redacted audio]");
     expect(preview).toContain("[redacted text]");
     expect(preview).not.toContain("abc123");
     expect(preview).not.toContain("spoken words");
     expect(preview).not.toContain("A".repeat(80));
+  });
+
+  test("shows raw tokens only when NETWORK_DETAILS=raw", () => {
+    const previous = process.env.NETWORK_DETAILS;
+    process.env.NETWORK_DETAILS = "raw";
+    try {
+      const preview = redactRawPreview(
+        JSON.stringify({
+          token: "abc123",
+          payload: "A".repeat(80),
+          text: "spoken words",
+        }),
+      );
+      expect(preview).toContain("abc123");
+      expect(preview).toContain("[redacted audio]");
+      expect(preview).toContain("[redacted text]");
+      expect(preview).not.toContain("spoken words");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NETWORK_DETAILS;
+      } else {
+        process.env.NETWORK_DETAILS = previous;
+      }
+    }
   });
 });

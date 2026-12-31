@@ -106,7 +106,6 @@ export class CompanionClient {
     this.socket = null;
     previous?.close();
     const url = new URL(websocketUrl());
-    url.searchParams.set("token", this.token);
     url.searchParams.set("sessionId", String(this.sessionId));
     url.searchParams.set(
       "lastAcknowledgedSequence",
@@ -116,6 +115,7 @@ export class CompanionClient {
     this.socket = socket;
     this.onStatus(this.lastSequence > 0 ? "reconnecting" : "connecting");
     socket.addEventListener("open", () => {
+      socket.send(JSON.stringify({ type: "auth", token: this.token }));
       this.onStatus("connected");
     });
     socket.addEventListener("message", (event) => {
