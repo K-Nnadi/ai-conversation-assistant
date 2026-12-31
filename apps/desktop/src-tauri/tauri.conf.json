@@ -15,7 +15,7 @@
         "label": "main",
         "title": "Conversation Assistant",
         "width": 420,
-        "height": 700,
+        "height": 720,
         "minWidth": 360,
         "minHeight": 560,
         "transparent": true,

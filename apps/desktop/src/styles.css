@@ -125,9 +125,40 @@ body {
 }
 
 .transcript-scroll {
-  min-height: 88px;
-  max-height: 140px;
+  min-height: 72px;
+  max-height: 120px;
   padding: 10px 12px;
+}
+
+.reply-button {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: rgba(10, 132, 255, 0.18);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.reply-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.question-line {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.answer-bubble {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: rgba(48, 209, 88, 0.16);
+  line-height: 1.35;
 }
 
 .action-dock {

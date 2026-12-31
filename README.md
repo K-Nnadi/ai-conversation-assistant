@@ -1,6 +1,6 @@
 # Conversation Assistant
 
-Real-time conversation companion. This repository currently contains the Phase 0–1 desktop capture path and the Phase 2 live transcription path.
+Real-time conversation companion. This repository currently contains the Phase 0–1 desktop capture path, the Phase 2 live transcription path, and suggested replies.
 
 ## Prerequisites
 
@@ -33,7 +33,9 @@ bun run dev:desktop
 
 The overlay never captures on launch. Confirm permission, choose an output device, then press Start. Captured PCM is streamed to the API for transcription and is not written to disk. Pause stops the uplink and freezes the transcript. Stop ends the session.
 
-See [docs/phase-2-transcription.md](docs/phase-2-transcription.md) for provider selection, env vars, and the realtime contract.
+After a detected question, the overlay shows a suggested reply. Tap **Reply** to ask for a suggestion from the latest transcript if auto-detect misses it. Generated replies need an OpenAI key in overlay settings or `OPENAI_API_KEY`. Without that key, the overlay shows an error instead of inventing an answer. Answers stay general talking points unless you later add a knowledge base.
+
+See [docs/phase-2-transcription.md](docs/phase-2-transcription.md) for transcription providers and [docs/phase-3-replies.md](docs/phase-3-replies.md) for the reply path.
 
 ## Compatibility spike
 

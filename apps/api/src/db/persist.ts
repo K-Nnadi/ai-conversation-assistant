@@ -98,15 +98,17 @@ export async function persistUsage(
   sessionId: string,
   audioMs: number,
   transcriptionUnits: number,
+  answerTokens = 0,
 ): Promise<void> {
   await dataSource.query(
-    `INSERT INTO usage_records (id, session_id, audio_ms, transcription_units, updated_at)
-     VALUES ($1,$2,$3,$4,NOW())
+    `INSERT INTO usage_records (id, session_id, audio_ms, transcription_units, answer_tokens, updated_at)
+     VALUES ($1,$2,$3,$4,$5,NOW())
      ON CONFLICT (session_id) DO UPDATE SET
        audio_ms = EXCLUDED.audio_ms,
        transcription_units = EXCLUDED.transcription_units,
+       answer_tokens = EXCLUDED.answer_tokens,
        updated_at = NOW()`,
-    [sessionId, sessionId, audioMs, transcriptionUnits],
+    [sessionId, sessionId, audioMs, transcriptionUnits, answerTokens],
   );
 }
 

@@ -91,6 +91,16 @@ export class SessionClient {
     this.connect();
   }
 
+  async reply(): Promise<void> {
+    if (!this.sessionId) {
+      throw new Error("Start a session before requesting a reply");
+    }
+    await this.request(`/v1/sessions/${this.sessionId}/reply`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  }
+
   async end(retainHistory: boolean): Promise<void> {
     this.closed = true;
     if (this.reconnectTimer !== null) {

@@ -98,7 +98,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
       </Group>
       <Text className="footnote" mb="md">
         Keys go to the local API and stay on this machine. This window only
-        shows whether a key is set.
+        shows whether a key is set. Generated replies need an OpenAI key.
       </Text>
 
       <div className="ios-section">
@@ -153,7 +153,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
       {settings ? (
         <Text className="footnote" mb="sm">
-          Active now: {settings.activeProvider}
+          Active transcription: {settings.activeProvider}. Replies use{" "}
+          {settings.openai.set ? "the saved or environment OpenAI key" : "no OpenAI key yet"}.
         </Text>
       ) : null}
 

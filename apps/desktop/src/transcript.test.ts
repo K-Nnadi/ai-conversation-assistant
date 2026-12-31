@@ -78,4 +78,58 @@ describe("transcript UI state", () => {
     );
     expect(next.error).toContain("No transcription provider");
   });
+
+  test("streams answer deltas and replaces the draft when the reply completes", () => {
+    const detected = applySessionEvent(
+      emptyTranscriptState,
+      event(1, {
+        type: "question.detected",
+        questionId: "q_1",
+        text: "How do you handle retries?",
+        confidence: 0.9,
+        manual: false,
+      }),
+    );
+    expect(detected.question?.text).toBe("How do you handle retries?");
+
+    const started = applySessionEvent(
+      detected,
+      event(2, {
+        type: "answer.started",
+        answerId: "a_1",
+        questionId: "q_1",
+      }),
+    );
+    expect(started.answer.streaming).toBe(true);
+
+    const firstDelta = applySessionEvent(
+      started,
+      event(3, {
+        type: "answer.delta",
+        answerId: "a_1",
+        delta: "Start with ",
+      }),
+    );
+    const secondDelta = applySessionEvent(
+      firstDelta,
+      event(4, {
+        type: "answer.delta",
+        answerId: "a_1",
+        delta: "the tradeoff.",
+      }),
+    );
+    expect(secondDelta.answer.draft).toBe("Start with the tradeoff.");
+
+    const completed = applySessionEvent(
+      secondDelta,
+      event(5, {
+        type: "answer.completed",
+        answerId: "a_1",
+        text: "Start with the tradeoff, then the timeout.",
+      }),
+    );
+    expect(completed.answer.streaming).toBe(false);
+    expect(completed.answer.text).toBe("Start with the tradeoff, then the timeout.");
+    expect(completed.answer.draft).toBe("Start with the tradeoff, then the timeout.");
+  });
 });

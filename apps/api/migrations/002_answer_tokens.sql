@@ -1,0 +1,2 @@
+ALTER TABLE usage_records
+  ADD COLUMN IF NOT EXISTS answer_tokens INTEGER NOT NULL DEFAULT 0;

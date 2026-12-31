@@ -118,4 +118,7 @@ export class UsageRecordEntity {
 
   @Column({ name: "transcription_units", type: "int" })
   transcriptionUnits!: number;
+
+  @Column({ name: "answer_tokens", type: "int" })
+  answerTokens!: number;
 }

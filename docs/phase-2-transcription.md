@@ -51,3 +51,5 @@ Development auth is `POST /v1/auth/dev`. Production Firebase Auth is still defer
 - After reconnect, the client resumes from the last acknowledged sequence. Interim events are not persisted.
 
 History is saved only when the overlay switch is enabled. Discarded sessions keep no transcript rows.
+
+Suggested replies are documented in [phase-3-replies.md](phase-3-replies.md).

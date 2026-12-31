@@ -82,6 +82,19 @@ export class SessionsController {
     }
   }
 
+  @Post("/:id/reply")
+  async reply(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+  ) {
+    try {
+      const user = this.requireUser(authorization);
+      return await this.sessions.requestReply(id, user.id);
+    } catch (error) {
+      throw this.toHttp(error);
+    }
+  }
+
   @Post("/:id/end")
   async end(
     @Headers("authorization") authorization: string | undefined,

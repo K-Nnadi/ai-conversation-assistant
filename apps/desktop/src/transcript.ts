@@ -6,13 +6,38 @@ export interface TranscriptLine {
   final: boolean;
 }
 
+export interface DetectedQuestion {
+  questionId: string;
+  text: string;
+  manual: boolean;
+}
+
+export interface AnswerViewState {
+  answerId: string | null;
+  questionId: string | null;
+  draft: string;
+  text: string;
+  streaming: boolean;
+}
+
 export interface TranscriptViewState {
   lines: TranscriptLine[];
   partial: TranscriptLine | null;
   lastSequence: number;
   error: string | null;
   usageAudioMs: number;
+  answerTokens: number;
+  question: DetectedQuestion | null;
+  answer: AnswerViewState;
 }
+
+export const emptyAnswerState: AnswerViewState = {
+  answerId: null,
+  questionId: null,
+  draft: "",
+  text: "",
+  streaming: false,
+};
 
 export const emptyTranscriptState: TranscriptViewState = {
   lines: [],
@@ -20,6 +45,9 @@ export const emptyTranscriptState: TranscriptViewState = {
   lastSequence: 0,
   error: null,
   usageAudioMs: 0,
+  answerTokens: 0,
+  question: null,
+  answer: emptyAnswerState,
 };
 
 export function applySessionEvent(
@@ -60,20 +88,78 @@ export function applySessionEvent(
         partial: next.partial?.segmentId === segmentId ? null : next.partial,
       };
     }
+    case "question.detected":
+      return {
+        ...next,
+        question: {
+          questionId: event.payload.questionId,
+          text: event.payload.text,
+          manual: event.payload.manual,
+        },
+        answer: emptyAnswerState,
+        error: next.error,
+      };
+    case "answer.started":
+      return {
+        ...next,
+        answer: {
+          answerId: event.payload.answerId,
+          questionId: event.payload.questionId,
+          draft: "",
+          text: "",
+          streaming: true,
+        },
+      };
+    case "answer.delta":
+      if (next.answer.answerId && next.answer.answerId !== event.payload.answerId) {
+        return next;
+      }
+      return {
+        ...next,
+        answer: {
+          ...next.answer,
+          answerId: event.payload.answerId,
+          draft: `${next.answer.draft}${event.payload.delta}`,
+          streaming: true,
+        },
+      };
+    case "answer.completed":
+      if (next.answer.answerId && next.answer.answerId !== event.payload.answerId) {
+        return next;
+      }
+      return {
+        ...next,
+        answer: {
+          ...next.answer,
+          answerId: event.payload.answerId,
+          draft: event.payload.text,
+          text: event.payload.text,
+          streaming: false,
+        },
+      };
     case "session.usage.updated":
       return {
         ...next,
         usageAudioMs: event.payload.audioMs,
+        answerTokens: event.payload.answerTokens,
       };
     case "session.error":
       return {
         ...next,
         error: event.payload.message,
+        answer: {
+          ...next.answer,
+          streaming: false,
+        },
       };
     case "session.ended":
       return {
         ...next,
         partial: null,
+        answer: {
+          ...next.answer,
+          streaming: false,
+        },
       };
     default:
       return next;
@@ -81,5 +167,9 @@ export function applySessionEvent(
 }
 
 export function resetTranscriptState(): TranscriptViewState {
-  return { ...emptyTranscriptState, lines: [] };
+  return {
+    ...emptyTranscriptState,
+    lines: [],
+    answer: { ...emptyAnswerState },
+  };
 }

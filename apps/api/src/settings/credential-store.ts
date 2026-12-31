@@ -4,7 +4,9 @@ import { dirname, join } from "node:path";
 import {
   maskSecret,
   mergeProviderEnv,
+  resolveAnswerProviderFromSettings,
   selectTranscriptionProvider,
+  type AnswerProvider,
   type SavedTranscriptionSettings,
 } from "@conversation-assistant/ai";
 
@@ -77,6 +79,10 @@ export class CredentialStore {
 
   resolveProvider() {
     return selectTranscriptionProvider(mergeProviderEnv(this.savedSettings()));
+  }
+
+  resolveAnswerProvider(): AnswerProvider | null {
+    return resolveAnswerProviderFromSettings(this.savedSettings());
   }
 
   publicSettings(): PublicTranscriptionSettings {

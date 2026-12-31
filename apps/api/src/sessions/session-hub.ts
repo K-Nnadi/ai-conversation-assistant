@@ -1,6 +1,10 @@
 import {
+  ANSWER_KEY_REQUIRED_MESSAGE,
   decodeBase64Pcm,
+  detectQuestion,
+  selectAnswerProvider,
   selectTranscriptionProvider,
+  type AnswerProvider,
   type TranscriptionProvider,
   type TranscriptionSession,
 } from "@conversation-assistant/ai";
@@ -38,6 +42,7 @@ export interface LiveSession {
   endedAt: Date | null;
   audioMs: number;
   transcriptionUnits: number;
+  answerTokens: number;
   lastAudioSequence: number;
 }
 
@@ -48,6 +53,10 @@ interface RuntimeSession extends LiveSession {
   listeners: Set<Listener>;
   transcription: TranscriptionSession | null;
   lastUsageEmitMs: number;
+  lastFinalText: string | null;
+  recentFinals: string[];
+  answerAbort: AbortController | null;
+  answerGeneration: number;
 }
 
 export class SessionHub {
@@ -56,6 +65,7 @@ export class SessionHub {
   constructor(
     private readonly dataSource: DataSource | null,
     private readonly providerFactory: () => TranscriptionProvider = selectTranscriptionProvider,
+    private readonly answerProviderFactory: () => AnswerProvider | null = selectAnswerProvider,
   ) {}
 
   async createSession(
@@ -74,11 +84,16 @@ export class SessionHub {
       endedAt: null,
       audioMs: 0,
       transcriptionUnits: 0,
+      answerTokens: 0,
       lastAudioSequence: 0,
       log: new SessionEventLog(""),
       listeners: new Set(),
       transcription: null,
       lastUsageEmitMs: 0,
+      lastFinalText: null,
+      recentFinals: [],
+      answerAbort: null,
+      answerGeneration: 0,
     };
     session.log = new SessionEventLog(session.id);
     this.sessions.set(session.id, session);
@@ -114,6 +129,7 @@ export class SessionHub {
   async pause(sessionId: string, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     session.status = transitionSession(session.status, "paused");
+    this.stopAnswerGeneration(session);
     this.publish(session, { type: "session.paused", status: "paused" });
     await this.persistSession(session);
     return this.publicSession(session);
@@ -127,12 +143,26 @@ export class SessionHub {
     return this.publicSession(session);
   }
 
+  async requestReply(sessionId: string, userId: string): Promise<LiveSession> {
+    const session = this.requireOwned(sessionId, userId);
+    if (session.status !== "capturing") {
+      throw new Error("Replies can only be generated while the session is capturing");
+    }
+    const latest = session.lastFinalText?.trim();
+    if (!latest) {
+      throw new Error("No transcript is available to reply to yet");
+    }
+    await this.generateAnswer(session, latest, true, 1);
+    return this.publicSession(session);
+  }
+
   async end(
     sessionId: string,
     userId: string,
     retainHistory = sessionRetain(this.sessions.get(sessionId)?.config),
   ): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
+    this.stopAnswerGeneration(session);
     if (session.status === "idle") {
       session.status = "ended";
     } else if (session.status !== "ended") {
@@ -196,13 +226,7 @@ export class SessionHub {
     await session.transcription?.sendAudio(pcm);
     if (session.audioMs - session.lastUsageEmitMs >= 1000) {
       session.lastUsageEmitMs = session.audioMs;
-      this.publish(session, {
-        type: "session.usage.updated",
-        audioMs: Math.round(session.audioMs),
-        transcriptionUnits: session.transcriptionUnits,
-        translationUnits: 0,
-        answerTokens: 0,
-      });
+      this.emitUsage(session);
       await this.persistUsage(session);
     }
   }
@@ -228,6 +252,20 @@ export class SessionHub {
             startedAtMs: chunk.startedAtMs,
             endedAtMs: chunk.endedAtMs,
           });
+          if (chunk.kind === "final") {
+            this.rememberFinal(session, chunk.text);
+            if (session.status === "capturing") {
+              const detection = detectQuestion(chunk.text);
+              if (detection.detected) {
+                void this.generateAnswer(
+                  session,
+                  detection.text,
+                  false,
+                  detection.confidence,
+                );
+              }
+            }
+          }
         },
         onError: (error) => {
           this.publish(session, {
@@ -249,6 +287,138 @@ export class SessionHub {
       });
       throw error;
     }
+  }
+
+  private rememberFinal(session: RuntimeSession, text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      return;
+    }
+    session.lastFinalText = trimmed;
+    session.recentFinals.push(trimmed);
+    if (session.recentFinals.length > 12) {
+      session.recentFinals.shift();
+    }
+  }
+
+  private async generateAnswer(
+    session: RuntimeSession,
+    question: string,
+    manual: boolean,
+    confidence: number,
+  ): Promise<void> {
+    if (session.status !== "capturing") {
+      return;
+    }
+
+    this.stopAnswerGeneration(session);
+    const generation = session.answerGeneration + 1;
+    session.answerGeneration = generation;
+    const abort = new AbortController();
+    session.answerAbort = abort;
+
+    const questionId = randomUUID();
+    this.publish(session, {
+      type: "question.detected",
+      questionId,
+      text: question,
+      confidence,
+      manual,
+    });
+
+    const provider = this.answerProviderFactory();
+    if (!provider) {
+      this.publish(session, {
+        type: "session.error",
+        code: "answer_unavailable",
+        message: ANSWER_KEY_REQUIRED_MESSAGE,
+      });
+      return;
+    }
+
+    const answerId = randomUUID();
+    this.publish(session, {
+      type: "answer.started",
+      answerId,
+      questionId,
+    });
+
+    try {
+      const result = await provider.generate({
+        question,
+        transcriptContext: session.recentFinals,
+        answerLanguage: session.config.answerLanguage,
+        signal: abort.signal,
+        onDelta: (delta) => {
+          if (
+            abort.signal.aborted ||
+            session.answerGeneration !== generation ||
+            session.status !== "capturing" ||
+            !delta
+          ) {
+            return;
+          }
+          this.publish(session, {
+            type: "answer.delta",
+            answerId,
+            delta,
+          });
+        },
+      });
+
+      if (
+        abort.signal.aborted ||
+        session.answerGeneration !== generation ||
+        session.status !== "capturing"
+      ) {
+        return;
+      }
+
+      this.publish(session, {
+        type: "answer.completed",
+        answerId,
+        text: result.text,
+      });
+      session.answerTokens += result.tokens;
+      this.emitUsage(session);
+      await this.persistUsage(session);
+    } catch (error) {
+      if (abort.signal.aborted || session.answerGeneration !== generation) {
+        return;
+      }
+      if (session.status !== "capturing") {
+        return;
+      }
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "A reply could not be generated.";
+      this.publish(session, {
+        type: "session.error",
+        code: "answer_unavailable",
+        message,
+      });
+    } finally {
+      if (session.answerAbort === abort) {
+        session.answerAbort = null;
+      }
+    }
+  }
+
+  private stopAnswerGeneration(session: RuntimeSession): void {
+    session.answerGeneration += 1;
+    session.answerAbort?.abort();
+    session.answerAbort = null;
+  }
+
+  private emitUsage(session: RuntimeSession): void {
+    this.publish(session, {
+      type: "session.usage.updated",
+      audioMs: Math.round(session.audioMs),
+      transcriptionUnits: session.transcriptionUnits,
+      translationUnits: 0,
+      answerTokens: session.answerTokens,
+    });
   }
 
   private publish(session: RuntimeSession, payload: SessionEventPayload): void {
@@ -280,6 +450,7 @@ export class SessionHub {
       endedAt: session.endedAt,
       audioMs: session.audioMs,
       transcriptionUnits: session.transcriptionUnits,
+      answerTokens: session.answerTokens,
       lastAudioSequence: session.lastAudioSequence,
     };
   }
@@ -324,6 +495,7 @@ export class SessionHub {
       session.id,
       Math.round(session.audioMs),
       session.transcriptionUnits,
+      session.answerTokens,
     );
   }
 

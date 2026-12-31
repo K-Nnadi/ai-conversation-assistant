@@ -33,3 +33,30 @@ export class TranscriptionUnavailableError extends Error {
     this.name = "TranscriptionUnavailableError";
   }
 }
+
+export interface AnswerGenerateOptions {
+  question: string;
+  transcriptContext: string[];
+  answerLanguage?: string;
+  onDelta: (delta: string) => void;
+  signal?: AbortSignal;
+}
+
+export interface AnswerResult {
+  text: string;
+  tokens: number;
+}
+
+export interface AnswerProvider {
+  readonly name: string;
+  generate(options: AnswerGenerateOptions): Promise<AnswerResult>;
+}
+
+export class AnswerUnavailableError extends Error {
+  readonly code = "answer_unavailable";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "AnswerUnavailableError";
+  }
+}

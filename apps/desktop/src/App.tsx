@@ -197,6 +197,12 @@ export function App() {
     });
   }
 
+  async function handleReply() {
+    await run(async () => {
+      await clientRef.current?.reply();
+    });
+  }
+
   const capturing = snapshot.status === "capturing";
   const paused = snapshot.status === "paused";
   const active = capturing || paused;
@@ -326,6 +332,54 @@ export function App() {
                     </Text>
                   ) : null}
                 </ScrollArea>
+              </div>
+            </div>
+
+            <div className="ios-section">
+              <Group justify="space-between" className="section-label">
+                <span>Suggested reply</span>
+                <button
+                  type="button"
+                  className="reply-button"
+                  onClick={() => {
+                    void handleReply();
+                  }}
+                  disabled={!capturing || busy || transcript.lines.length === 0}
+                >
+                  Reply
+                </button>
+              </Group>
+              <div className="grouped">
+                <div className="grouped-row">
+                  {transcript.question ? (
+                    <Text size="sm" className="question-line">
+                      {transcript.question.text}
+                    </Text>
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      {capturing
+                        ? "A reply appears after a question, or tap Reply."
+                        : "Suggested replies appear here."}
+                    </Text>
+                  )}
+                </div>
+                <div className="grouped-row">
+                  {transcript.answer.streaming || transcript.answer.draft || transcript.answer.text ? (
+                    <Text size="sm" className="answer-bubble">
+                      {transcript.answer.streaming
+                        ? transcript.answer.draft || "Writing a reply…"
+                        : transcript.answer.text || transcript.answer.draft}
+                    </Text>
+                  ) : transcript.error ? (
+                    <Text size="sm" c="red">
+                      {transcript.error}
+                    </Text>
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      Generated replies need an OpenAI key on this machine.
+                    </Text>
+                  )}
+                </div>
               </div>
             </div>
 

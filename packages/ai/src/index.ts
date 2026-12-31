@@ -7,8 +7,14 @@ export type {
   TranscriptionProvider,
   TranscriptionSession,
   TranscriptionStartOptions,
+  AnswerGenerateOptions,
+  AnswerProvider,
+  AnswerResult,
 } from "./types";
-export { TranscriptionUnavailableError } from "./types";
+export {
+  TranscriptionUnavailableError,
+  AnswerUnavailableError,
+} from "./types";
 export { DeepgramTranscriptionProvider } from "./deepgram";
 export { OpenAiTranscriptionProvider } from "./openai";
 export { WindowsSpeechTranscriptionProvider } from "./windows-speech";
@@ -25,6 +31,13 @@ export {
   pcm16leRms,
   resamplePcm16le,
 } from "./pcm";
+export { detectQuestion, type QuestionDetection } from "./question-detector";
+export {
+  ANSWER_KEY_REQUIRED_MESSAGE,
+  OpenAiAnswerProvider,
+  resolveAnswerProviderFromSettings,
+  selectAnswerProvider,
+} from "./answer";
 
 export interface TranslationProvider {
   readonly name: string;
@@ -35,9 +48,5 @@ export interface QuestionDetector {
 }
 
 export interface KnowledgeRetriever {
-  readonly name: string;
-}
-
-export interface AnswerProvider {
   readonly name: string;
 }

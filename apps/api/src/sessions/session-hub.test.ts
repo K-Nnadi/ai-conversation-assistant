@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  AnswerGenerateOptions,
+  AnswerProvider,
+  AnswerResult,
   TranscriptionProvider,
   TranscriptionSession,
   TranscriptionStartOptions,
 } from "@conversation-assistant/ai";
+import type { DataSource } from "typeorm";
 import { SessionHub } from "./session-hub";
 
 class FakeProvider implements TranscriptionProvider {
   readonly name = "fake";
   readonly streaming = true;
   lastOptions: TranscriptionStartOptions | null = null;
+  finalText = "final words";
 
   async start(options: TranscriptionStartOptions): Promise<TranscriptionSession> {
     this.lastOptions = options;
@@ -25,7 +30,7 @@ class FakeProvider implements TranscriptionProvider {
           options.onChunk({
             kind: "final",
             segmentId: "seg_live",
-            text: "final words",
+            text: this.finalText,
             startedAtMs: 0,
             endedAtMs: 100,
           });
@@ -33,6 +38,27 @@ class FakeProvider implements TranscriptionProvider {
       },
       close: async () => undefined,
     };
+  }
+}
+
+class FakeAnswerProvider implements AnswerProvider {
+  readonly name = "fake-answer";
+  calls = 0;
+
+  async generate(options: AnswerGenerateOptions): Promise<AnswerResult> {
+    this.calls += 1;
+    options.onDelta("Start with ");
+    options.onDelta("the tradeoff.");
+    return { text: "Start with the tradeoff.", tokens: 9 };
+  }
+}
+
+class RecordingDataSource {
+  readonly statements: Array<{ sql: string; params: unknown[] }> = [];
+
+  async query(sql: string, params: unknown[] = []): Promise<unknown[]> {
+    this.statements.push({ sql, params });
+    return [];
   }
 }
 
@@ -46,9 +72,27 @@ const config = {
   },
 };
 
+const saveConfig = {
+  ...config,
+  history: "save" as const,
+};
+
+async function waitFor(
+  predicate: () => boolean,
+  timeoutMs = 500,
+): Promise<void> {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > timeoutMs) {
+      throw new Error("Timed out waiting for session events");
+    }
+    await Bun.sleep(10);
+  }
+}
+
 describe("session hub", () => {
   test("enforces start pause resume end transitions", async () => {
-    const hub = new SessionHub(null, () => new FakeProvider());
+    const hub = new SessionHub(null, () => new FakeProvider(), () => null);
     const created = await hub.createSession("user_1", "Dev", config);
     expect(created.status).toBe("idle");
 
@@ -67,7 +111,7 @@ describe("session hub", () => {
 
   test("emits ordered transcript events and resumes after a cursor", async () => {
     const provider = new FakeProvider();
-    const hub = new SessionHub(null, () => provider);
+    const hub = new SessionHub(null, () => provider, () => null);
     const created = await hub.createSession("user_1", "Dev", config);
     const received: number[] = [];
     hub.subscribe(created.id, "user_1", (event) => {
@@ -91,7 +135,7 @@ describe("session hub", () => {
   });
 
   test("does not transcribe audio while paused", async () => {
-    const hub = new SessionHub(null, () => new FakeProvider());
+    const hub = new SessionHub(null, () => new FakeProvider(), () => null);
     const created = await hub.createSession("user_1", "Dev", config);
     await hub.start(created.id, "user_1");
     await hub.pause(created.id, "user_1");
@@ -105,5 +149,214 @@ describe("session hub", () => {
     expect(events.some((event) => event.payload.type === "transcript.final")).toBe(
       false,
     );
+  });
+
+  test("detects a question and streams answer events in order", async () => {
+    const transcription = new FakeProvider();
+    transcription.finalText = "How do you handle retries?";
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => transcription, () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    const received: string[] = [];
+    hub.subscribe(created.id, "user_1", (event) => {
+      received.push(event.payload.type);
+    });
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() => received.includes("answer.completed"));
+
+    const types = received.filter((type) =>
+      [
+        "transcript.final",
+        "question.detected",
+        "answer.started",
+        "answer.delta",
+        "answer.completed",
+        "session.usage.updated",
+      ].includes(type),
+    );
+    expect(types.indexOf("question.detected")).toBeGreaterThan(
+      types.indexOf("transcript.final"),
+    );
+    expect(types.indexOf("answer.started")).toBeGreaterThan(
+      types.indexOf("question.detected"),
+    );
+    expect(types.lastIndexOf("answer.delta")).toBeGreaterThan(
+      types.indexOf("answer.started"),
+    );
+    expect(types.indexOf("answer.completed")).toBeGreaterThan(
+      types.lastIndexOf("answer.delta"),
+    );
+    const usage = hub
+      .replay(created.id, "user_1", 0)
+      .filter((event) => event.payload.type === "session.usage.updated")
+      .at(-1);
+    expect(received.filter((type) => type === "answer.delta").length).toBeGreaterThan(
+      0,
+    );
+    expect(usage?.payload.type).toBe("session.usage.updated");
+    if (usage?.payload.type === "session.usage.updated") {
+      expect(usage.payload.answerTokens).toBe(9);
+    }
+  });
+
+  test("does not generate an answer for a statement", async () => {
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => new FakeProvider(), () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await Bun.sleep(30);
+    const events = hub.replay(created.id, "user_1", 0);
+    expect(answers.calls).toBe(0);
+    expect(events.some((event) => event.payload.type === "question.detected")).toBe(
+      false,
+    );
+  });
+
+  test("manual reply uses the latest transcript even when auto-detect misses it", async () => {
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => new FakeProvider(), () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await hub.requestReply(created.id, "user_1");
+    const detected = hub
+      .replay(created.id, "user_1", 0)
+      .find((event) => event.payload.type === "question.detected");
+    expect(detected?.payload.type).toBe("question.detected");
+    if (detected?.payload.type === "question.detected") {
+      expect(detected.payload.manual).toBe(true);
+      expect(detected.payload.text).toBe("final words");
+    }
+    expect(
+      hub
+        .replay(created.id, "user_1", 0)
+        .some((event) => event.payload.type === "answer.completed"),
+    ).toBe(true);
+  });
+
+  test("shows a missing-key error instead of inventing a reply", async () => {
+    const transcription = new FakeProvider();
+    transcription.finalText = "What is your notice period?";
+    const hub = new SessionHub(null, () => transcription, () => null);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() =>
+      hub
+        .replay(created.id, "user_1", 0)
+        .some((event) => event.payload.type === "session.error"),
+    );
+    const events = hub.replay(created.id, "user_1", 0);
+    expect(events.some((event) => event.payload.type === "answer.completed")).toBe(
+      false,
+    );
+    const error = events.find((event) => event.payload.type === "session.error");
+    expect(error?.payload.type).toBe("session.error");
+    if (error?.payload.type === "session.error") {
+      expect(error.payload.message).toContain("OpenAI API key");
+    }
+  });
+
+  test("pause stops new answer generation", async () => {
+    const transcription = new FakeProvider();
+    transcription.finalText = "How do you handle retries?";
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => transcription, () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.pause(created.id, "user_1");
+    await expect(hub.requestReply(created.id, "user_1")).rejects.toThrow(
+      "while the session is capturing",
+    );
+    expect(answers.calls).toBe(0);
+  });
+
+  test("persists completed answers only when history is saved", async () => {
+    const saveStore = new RecordingDataSource();
+    const transcription = new FakeProvider();
+    transcription.finalText = "How do you handle retries?";
+    const saveHub = new SessionHub(
+      saveStore as unknown as DataSource,
+      () => transcription,
+      () => new FakeAnswerProvider(),
+    );
+    const saved = await saveHub.createSession("user_1", "Dev", saveConfig);
+    await saveHub.start(saved.id, "user_1");
+    await saveHub.ingestAudio(
+      saved.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() =>
+      saveStore.statements.some(
+        (statement) =>
+          statement.sql.includes("INSERT INTO session_events") &&
+          String(statement.params[4]) === "answer.completed",
+      ),
+    );
+    await saveHub.end(saved.id, "user_1", true);
+    expect(
+      saveStore.statements.some((statement) =>
+        statement.sql.includes("DELETE FROM session_events"),
+      ),
+    ).toBe(false);
+
+    const discardStore = new RecordingDataSource();
+    const discardTranscription = new FakeProvider();
+    discardTranscription.finalText = "How do you handle retries?";
+    const discardHub = new SessionHub(
+      discardStore as unknown as DataSource,
+      () => discardTranscription,
+      () => new FakeAnswerProvider(),
+    );
+    const discarded = await discardHub.createSession("user_1", "Dev", config);
+    await discardHub.start(discarded.id, "user_1");
+    await discardHub.ingestAudio(
+      discarded.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() =>
+      discardHub
+        .replay(discarded.id, "user_1", 0)
+        .some((event) => event.payload.type === "answer.completed"),
+    );
+    expect(
+      discardStore.statements.some(
+        (statement) =>
+          statement.sql.includes("INSERT INTO session_events") &&
+          String(statement.params[4]) === "answer.completed",
+      ),
+    ).toBe(false);
+    await discardHub.end(discarded.id, "user_1", false);
+    expect(
+      discardStore.statements.some((statement) =>
+        statement.sql.includes("DELETE FROM session_events"),
+      ),
+    ).toBe(true);
   });
 });

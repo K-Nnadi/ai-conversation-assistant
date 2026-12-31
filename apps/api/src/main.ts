@@ -19,7 +19,11 @@ async function bootstrap() {
   await dataSource.initialize();
   const credentials = new CredentialStore();
   await credentials.load();
-  const sessions = new SessionHub(dataSource, () => credentials.resolveProvider());
+  const sessions = new SessionHub(
+    dataSource,
+    () => credentials.resolveProvider(),
+    () => credentials.resolveAnswerProvider(),
+  );
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register(sessions, credentials),
