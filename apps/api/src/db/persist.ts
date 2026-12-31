@@ -99,16 +99,28 @@ export async function persistUsage(
   audioMs: number,
   transcriptionUnits: number,
   answerTokens = 0,
+  userId?: string,
+  entitlementMs = 0,
 ): Promise<void> {
   await dataSource.query(
-    `INSERT INTO usage_records (id, session_id, audio_ms, transcription_units, answer_tokens, updated_at)
-     VALUES ($1,$2,$3,$4,$5,NOW())
+    `INSERT INTO usage_records (id, session_id, user_id, audio_ms, transcription_units, answer_tokens, entitlement_ms, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
      ON CONFLICT (session_id) DO UPDATE SET
+       user_id = COALESCE(EXCLUDED.user_id, usage_records.user_id),
        audio_ms = EXCLUDED.audio_ms,
        transcription_units = EXCLUDED.transcription_units,
        answer_tokens = EXCLUDED.answer_tokens,
+       entitlement_ms = EXCLUDED.entitlement_ms,
        updated_at = NOW()`,
-    [sessionId, sessionId, audioMs, transcriptionUnits, answerTokens],
+    [
+      sessionId,
+      sessionId,
+      userId ?? null,
+      audioMs,
+      transcriptionUnits,
+      answerTokens,
+      entitlementMs,
+    ],
   );
 }
 

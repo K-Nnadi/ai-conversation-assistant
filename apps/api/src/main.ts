@@ -5,6 +5,9 @@ import {
   type NestFastifyApplication,
 } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
+import { EntitlementService } from "./billing/entitlement-service";
+import { PostgresEntitlementStore } from "./billing/entitlement-store";
+import { LiveStripeGateway } from "./billing/stripe-gateway";
 import { loadConfig } from "./config";
 import { createDataSource } from "./db/data-source";
 import { migrate } from "./db/migrate";
@@ -19,21 +22,26 @@ async function bootstrap() {
   await dataSource.initialize();
   const credentials = new CredentialStore();
   await credentials.load();
+  const billingStore = new PostgresEntitlementStore(dataSource);
+  const entitlements = new EntitlementService(billingStore);
+  const stripe = new LiveStripeGateway();
   const sessions = new SessionHub(
     dataSource,
     () => credentials.resolveProvider(),
     () => credentials.resolveAnswerProvider(),
+    entitlements,
   );
 
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register(sessions, credentials),
+    AppModule.register(sessions, credentials, entitlements, billingStore, stripe),
     new FastifyAdapter(),
+    { rawBody: true },
   );
   app.enableCors({
     origin: config.corsOrigins,
     credentials: true,
     methods: ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["content-type", "authorization"],
+    allowedHeaders: ["content-type", "authorization", "stripe-signature"],
   });
 
   await app.listen(config.port, config.host);

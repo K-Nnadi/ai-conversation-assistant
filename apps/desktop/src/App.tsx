@@ -23,6 +23,11 @@ import {
   type CaptureSnapshot,
   type OutputDevice,
 } from "./capture";
+import {
+  getEntitlement,
+  startCheckout,
+  type EntitlementSnapshot,
+} from "./billing-client";
 import { SessionClient } from "./session-client";
 import { SettingsPanel } from "./SettingsPanel";
 import {
@@ -71,8 +76,19 @@ export function App() {
   const [linkStatus, setLinkStatus] = useState("offline");
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [entitlement, setEntitlement] = useState<EntitlementSnapshot | null>(null);
+  const [billingError, setBillingError] = useState<string | null>(null);
   const clientRef = useRef<SessionClient | null>(null);
   const pumpRef = useRef<number | null>(null);
+
+  async function refreshEntitlement() {
+    try {
+      setEntitlement(await getEntitlement());
+      setBillingError(null);
+    } catch (error) {
+      setBillingError(error instanceof Error ? error.message : String(error));
+    }
+  }
 
   async function refreshDevices() {
     const listed = await listOutputDevices();
@@ -92,6 +108,7 @@ export function App() {
         await refreshDevices();
         setSnapshot(await getCaptureSnapshot());
         unlisten = await onCaptureUpdate(setSnapshot);
+        await refreshEntitlement();
       } catch (error) {
         setSnapshot({
           ...idleSnapshot,
@@ -194,6 +211,7 @@ export function App() {
       await clientRef.current?.end(saveHistory);
       clientRef.current = null;
       setLinkStatus("offline");
+      await refreshEntitlement();
     });
   }
 
@@ -381,6 +399,75 @@ export function App() {
                   )}
                 </div>
               </div>
+            </div>
+
+            <div className="ios-section">
+              <div className="section-label">Allowance</div>
+              <div className="grouped">
+                <div className="grouped-row">
+                  <Text size="sm">
+                    {entitlement
+                      ? `${entitlement.planName}: ${entitlement.remainingMinutes} min remaining`
+                      : "Checking remaining allowance…"}
+                  </Text>
+                  {entitlement ? (
+                    <Text size="xs" c="dimmed">
+                      Audio metered {Math.round(entitlement.audioMs / 1000)}s ·
+                      entitlement used {Math.round(entitlement.entitlementMs / 1000)}s
+                    </Text>
+                  ) : null}
+                </div>
+                <div className="grouped-row">
+                  <Group gap="xs">
+                    <Button
+                      size="xs"
+                      variant="light"
+                      disabled={busy || active}
+                      onClick={() => {
+                        void run(async () => {
+                          const checkout = await startCheckout("session_pass");
+                          window.open(checkout.url, "_blank", "noopener,noreferrer");
+                        });
+                      }}
+                    >
+                      Session pass
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="light"
+                      disabled={busy || active}
+                      onClick={() => {
+                        void run(async () => {
+                          const checkout = await startCheckout("pro");
+                          window.open(checkout.url, "_blank", "noopener,noreferrer");
+                        });
+                      }}
+                    >
+                      Pro
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      disabled={busy}
+                      onClick={() => {
+                        void refreshEntitlement();
+                      }}
+                    >
+                      Refresh
+                    </Button>
+                  </Group>
+                </div>
+              </div>
+              {billingError ? (
+                <Text className="footnote" c="orange">
+                  {billingError}
+                </Text>
+              ) : (
+                <Text className="footnote">
+                  Checkout uses Stripe on the server. Payment is confirmed by webhook,
+                  not by the overlay.
+                </Text>
+              )}
             </div>
 
             <div className="ios-section">

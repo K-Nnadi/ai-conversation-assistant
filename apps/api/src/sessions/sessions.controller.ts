@@ -147,6 +147,9 @@ export class SessionsController {
     if (message.startsWith("Invalid session transition")) {
       return new HttpException(message, HttpStatus.CONFLICT);
     }
+    if (error instanceof Error && error.name === "EntitlementError") {
+      return new HttpException(message, 402);
+    }
     return new HttpException(message, HttpStatus.BAD_REQUEST);
   }
 }

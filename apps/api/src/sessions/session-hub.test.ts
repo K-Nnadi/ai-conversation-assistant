@@ -8,6 +8,9 @@ import type {
   TranscriptionStartOptions,
 } from "@conversation-assistant/ai";
 import type { DataSource } from "typeorm";
+import { EntitlementService } from "../billing/entitlement-service";
+import { MemoryEntitlementStore } from "../billing/entitlement-store";
+import { ALLOWANCE_EXHAUSTED_MESSAGE, PLANS } from "../billing/plans";
 import { SessionHub } from "./session-hub";
 
 class FakeProvider implements TranscriptionProvider {
@@ -358,5 +361,46 @@ describe("session hub", () => {
         statement.sql.includes("DELETE FROM session_events"),
       ),
     ).toBe(true);
+  });
+
+  test("refuses to start when the entitlement allowance is exhausted", async () => {
+    const entitlements = new EntitlementService(new MemoryEntitlementStore());
+    await entitlements.consume("user_1", PLANS.free.allowanceMs);
+    const hub = new SessionHub(
+      null,
+      () => new FakeProvider(),
+      () => null,
+      entitlements,
+    );
+    const created = await hub.createSession("user_1", "Dev", config);
+    await expect(hub.start(created.id, "user_1")).rejects.toThrow(
+      ALLOWANCE_EXHAUSTED_MESSAGE,
+    );
+  });
+
+  test("stops capture when audio use exhausts the remaining allowance", async () => {
+    const entitlements = new EntitlementService(new MemoryEntitlementStore());
+    await entitlements.consume("user_1", PLANS.free.allowanceMs - 50);
+    const hub = new SessionHub(
+      null,
+      () => new FakeProvider(),
+      () => null,
+      entitlements,
+    );
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    const ended = hub.getSession(created.id, "user_1");
+    expect(ended.status).toBe("ended");
+    expect(ended.audioMs).toBeGreaterThan(0);
+    expect(ended.entitlementMs).toBe(50);
+    const snapshot = await entitlements.snapshot("user_1");
+    expect(snapshot.remainingMs).toBe(0);
+    expect(snapshot.audioMs).toBeGreaterThan(snapshot.entitlementMs);
   });
 });

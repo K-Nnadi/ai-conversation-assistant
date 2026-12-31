@@ -31,6 +31,9 @@ import {
   persistUser,
 } from "../db/persist";
 import { SessionEventLog } from "./event-log";
+import { EntitlementService } from "../billing/entitlement-service";
+import { MemoryEntitlementStore } from "../billing/entitlement-store";
+import { ALLOWANCE_EXHAUSTED_MESSAGE } from "../billing/plans";
 
 export interface LiveSession {
   id: string;
@@ -43,6 +46,7 @@ export interface LiveSession {
   audioMs: number;
   transcriptionUnits: number;
   answerTokens: number;
+  entitlementMs: number;
   lastAudioSequence: number;
 }
 
@@ -66,6 +70,9 @@ export class SessionHub {
     private readonly dataSource: DataSource | null,
     private readonly providerFactory: () => TranscriptionProvider = selectTranscriptionProvider,
     private readonly answerProviderFactory: () => AnswerProvider | null = selectAnswerProvider,
+    private readonly entitlements: EntitlementService = new EntitlementService(
+      new MemoryEntitlementStore(),
+    ),
   ) {}
 
   async createSession(
@@ -85,6 +92,7 @@ export class SessionHub {
       audioMs: 0,
       transcriptionUnits: 0,
       answerTokens: 0,
+      entitlementMs: 0,
       lastAudioSequence: 0,
       log: new SessionEventLog(""),
       listeners: new Set(),
@@ -108,6 +116,7 @@ export class SessionHub {
 
   async start(sessionId: string, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
+    await this.entitlements.assertCanStart(session.userId);
     session.status = transitionSession(session.status, "capturing");
     try {
       await this.ensureTranscription(session);
@@ -137,6 +146,7 @@ export class SessionHub {
 
   async resume(sessionId: string, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
+    await this.entitlements.assertCanStart(session.userId);
     session.status = transitionSession(session.status, "capturing");
     this.publish(session, { type: "session.resumed", status: "capturing" });
     await this.persistSession(session);
@@ -221,13 +231,21 @@ export class SessionHub {
     }
     session.lastAudioSequence = sequence;
     const pcm = decodeBase64Pcm(payload);
-    session.audioMs += audioMsFromPcm16leBytes(pcm.byteLength);
+    const chunkMs = audioMsFromPcm16leBytes(pcm.byteLength);
+    const usage = await this.entitlements.consume(session.userId, chunkMs);
+    session.audioMs += usage.meteredAudioMs;
+    session.entitlementMs += usage.chargedEntitlementMs;
     session.transcriptionUnits = Math.ceil(session.audioMs / 1000);
-    await session.transcription?.sendAudio(pcm);
-    if (session.audioMs - session.lastUsageEmitMs >= 1000) {
+    if (usage.chargedEntitlementMs > 0) {
+      await session.transcription?.sendAudio(pcm);
+    }
+    if (session.audioMs - session.lastUsageEmitMs >= 1000 || usage.exhausted) {
       session.lastUsageEmitMs = session.audioMs;
       this.emitUsage(session);
       await this.persistUsage(session);
+    }
+    if (usage.exhausted) {
+      await this.stopForAllowance(session);
     }
   }
 
@@ -411,6 +429,29 @@ export class SessionHub {
     session.answerAbort = null;
   }
 
+  private async stopForAllowance(session: RuntimeSession): Promise<void> {
+    this.stopAnswerGeneration(session);
+    if (session.transcription) {
+      await session.transcription.close();
+      session.transcription = null;
+    }
+    if (session.status === "capturing" || session.status === "paused") {
+      session.status = transitionSession(session.status, "ended");
+    }
+    session.endedAt = new Date();
+    this.publish(session, {
+      type: "session.error",
+      code: "allowance_exhausted",
+      message: ALLOWANCE_EXHAUSTED_MESSAGE,
+    });
+    this.publish(session, {
+      type: "session.ended",
+      status: "ended",
+      retainHistory: session.config.history === "save",
+    });
+    await this.persistSession(session);
+  }
+
   private emitUsage(session: RuntimeSession): void {
     this.publish(session, {
       type: "session.usage.updated",
@@ -451,6 +492,7 @@ export class SessionHub {
       audioMs: session.audioMs,
       transcriptionUnits: session.transcriptionUnits,
       answerTokens: session.answerTokens,
+      entitlementMs: session.entitlementMs,
       lastAudioSequence: session.lastAudioSequence,
     };
   }
@@ -496,6 +538,8 @@ export class SessionHub {
       Math.round(session.audioMs),
       session.transcriptionUnits,
       session.answerTokens,
+      session.userId,
+      session.entitlementMs,
     );
   }
 

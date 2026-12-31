@@ -1,6 +1,8 @@
 import { DataSource } from "typeorm";
 import { loadConfig } from "../config";
 import {
+  BillingEventEntity,
+  EntitlementEntity,
   SessionEntity,
   SessionEventEntity,
   TranscriptSegmentEntity,
@@ -20,6 +22,8 @@ export function createDataSource(
       SessionEventEntity,
       TranscriptSegmentEntity,
       UsageRecordEntity,
+      EntitlementEntity,
+      BillingEventEntity,
     ],
     synchronize: false,
   });

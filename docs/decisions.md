@@ -21,6 +21,14 @@ Working name: `conversation-assistant`. The product brand is still undecided.
 - **No Redis:** Distributed coordination is deferred until a single realtime instance is insufficient.
 - **Secrets:** Provider keys and entitlements stay off the desktop client. Overlay settings send a key to the local API; the client never stores the raw key.
 
+## Confirmed for billing
+
+- **Plans:** Free 15-minute trial, £7.99 session pass (120 minutes), and £19.99/month Pro (300 minutes). Premium stays deferred.
+- **Entitlements:** Remaining allowance is enforced on the API at session start, resume, and audio ingest.
+- **Metering:** Audio milliseconds are stored separately from entitlement milliseconds charged against the allowance.
+- **Stripe:** Checkout sessions and subscription lifecycle run on the API. Secret keys and price IDs come from environment variables. Missing keys fail closed.
+- **Webhooks:** Payment, refund, and cancellation events are processed idempotently by Stripe event ID.
+
 ## Deferred
 
-Transcription models, translation providers, retrieval strategy, session retention defaults, device pairing, billing, and brand/domain choices remain open.
+Transcription models, translation providers, retrieval strategy, session retention defaults, device pairing, Premium, RevenueCat, and brand/domain choices remain open.
