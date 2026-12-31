@@ -7,7 +7,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, Stream, StreamConfig};
 use parking_lot::Mutex;
 use serde::Serialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -65,6 +65,7 @@ pub struct CaptureEngine {
     shared: Arc<Mutex<SharedCapture>>,
     stream: Mutex<Option<Stream>>,
     overruns: Arc<AtomicU64>,
+    running: AtomicBool,
 }
 
 impl CaptureEngine {
@@ -84,7 +85,17 @@ impl CaptureEngine {
             })),
             stream: Mutex::new(None),
             overruns: Arc::new(AtomicU64::new(0)),
+            running: AtomicBool::new(true),
         }
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    pub fn shutdown(&self) {
+        self.running.store(false, Ordering::SeqCst);
+        let _ = self.stop();
     }
 
     pub fn list_output_devices(&self) -> Result<Vec<OutputDevice>, String> {
@@ -166,6 +177,7 @@ impl CaptureEngine {
         {
             let shared = self.shared.lock();
             if shared.status == CaptureStatus::Capturing {
+                drop(shared);
                 return Ok(self.snapshot());
             }
             transition(shared.status, CaptureStatus::Capturing)?;
@@ -280,6 +292,7 @@ impl CaptureEngine {
         {
             let shared = self.shared.lock();
             if shared.status == CaptureStatus::Idle {
+                drop(shared);
                 return Ok(self.snapshot());
             }
             if shared.status != CaptureStatus::Error {
@@ -312,7 +325,7 @@ impl CaptureEngine {
 
 impl Drop for CaptureEngine {
     fn drop(&mut self) {
-        self.release_stream();
+        self.shutdown();
     }
 }
 
@@ -388,9 +401,32 @@ where
 }
 
 pub fn spawn_snapshot_emitter(engine: Arc<CaptureEngine>, app: tauri::AppHandle) {
-    thread::spawn(move || loop {
-        let snapshot = engine.snapshot();
-        let _ = tauri::Emitter::emit(&app, "capture-update", snapshot);
-        thread::sleep(Duration::from_millis(50));
+    thread::spawn(move || {
+        while engine.is_running() {
+            let snapshot = engine.snapshot();
+            let _ = tauri::Emitter::emit(&app, "capture-update", snapshot);
+            thread::sleep(Duration::from_millis(50));
+        }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_stops_the_snapshot_emitter() {
+        let engine = CaptureEngine::new();
+        assert!(engine.is_running());
+        engine.shutdown();
+        assert!(!engine.is_running());
+        assert_eq!(engine.snapshot().status, "idle");
+    }
+
+    #[test]
+    fn stop_from_idle_returns_without_deadlock() {
+        let engine = CaptureEngine::new();
+        let snapshot = engine.stop().expect("idle stop should succeed");
+        assert_eq!(snapshot.status, "idle");
+    }
 }

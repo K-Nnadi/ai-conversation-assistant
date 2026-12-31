@@ -50,12 +50,18 @@ fn drain_pcm_frames(engine: State<Arc<CaptureEngine>>) -> Vec<PcmChunk> {
 pub fn run() {
     let engine = Arc::new(CaptureEngine::new());
     let emitter_engine = Arc::clone(&engine);
+    let shutdown_engine = Arc::clone(&engine);
 
     tauri::Builder::default()
         .manage(engine)
         .setup(move |app| {
             capture::spawn_snapshot_emitter(emitter_engine, app.handle().clone());
             Ok(())
+        })
+        .on_window_event(move |_window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                shutdown_engine.shutdown();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             list_output_devices,

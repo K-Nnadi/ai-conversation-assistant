@@ -12,6 +12,7 @@ import {
 import { clampMeter } from "@conversation-assistant/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  closeOverlay,
   drainPcmFrames,
   getCaptureSnapshot,
   listOutputDevices,
@@ -245,6 +246,21 @@ export function App() {
     });
   }
 
+  async function handleClose() {
+    stopPump();
+    try {
+      await clientRef.current?.end(saveHistory);
+    } catch {
+      // Session may already be offline.
+    }
+    clientRef.current = null;
+    try {
+      await closeOverlay();
+    } catch (error) {
+      setSessionError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   const capturing = snapshot.status === "capturing";
   const paused = snapshot.status === "paused";
   const active = capturing || paused;
@@ -315,6 +331,16 @@ export function App() {
               disabled={active}
             >
               ⚙
+            </button>
+            <button
+              type="button"
+              className="gear-button close-button"
+              aria-label="Close overlay"
+              onClick={() => {
+                void handleClose();
+              }}
+            >
+              ×
             </button>
           </Group>
         </Group>
