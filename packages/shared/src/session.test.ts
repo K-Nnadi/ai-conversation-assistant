@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   canTransitionSession,
+  generateSessionTitle,
+  resolveSessionName,
   sessionConfigSchema,
   transitionSession,
 } from "./session";
@@ -24,26 +26,40 @@ describe("session status transitions", () => {
 });
 
 describe("session config", () => {
-  test("requires explicit system-audio consent", () => {
+  test("defaults recording off and allows a draft without capture consent", () => {
     const parsed = sessionConfigSchema.parse({
       mode: "technical_qa",
       history: "discard",
-      captureConsent: {
-        systemAudio: true,
-        microphone: false,
-        acknowledgedAt: "2026-12-30T01:00:00.000Z",
-      },
     });
     expect(parsed.mode).toBe("technical_qa");
     expect(parsed.translationMode).toBe("off");
+    expect(parsed.recordAudio).toBe(false);
+    expect(parsed.name).toBe("");
+    expect(parsed.knowledgeSourceIds).toEqual([]);
+    expect(parsed.captureConsent).toBeUndefined();
   });
 
-  test("rejects missing capture consent", () => {
-    expect(() =>
+  test("accepts permitted live assistance and translation modes", () => {
+    expect(
       sessionConfigSchema.parse({
-        mode: "meeting",
+        mode: "live_assistance",
         history: "save",
-      }),
-    ).toThrow();
+      }).mode,
+    ).toBe("live_assistance");
+    expect(
+      sessionConfigSchema.parse({
+        mode: "translation",
+        history: "discard",
+      }).mode,
+    ).toBe("translation");
+  });
+
+  test("generates a title when the session name is blank", () => {
+    expect(resolveSessionName("  ", "meeting", new Date("2026-12-31T00:00:00.000Z"))).toBe(
+      generateSessionTitle("meeting", new Date("2026-12-31T00:00:00.000Z")),
+    );
+    expect(resolveSessionName("Payments interview", "technical_qa")).toBe(
+      "Payments interview",
+    );
   });
 });

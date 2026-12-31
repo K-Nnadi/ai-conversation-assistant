@@ -15,10 +15,15 @@ import {
 } from "@conversation-assistant/realtime-protocol";
 import {
   audioMsFromPcm16leBytes,
+  captureConsentSchema,
+  lifecycleFromStatus,
+  resolveSessionName,
   sessionConfigSchema,
+  sessionDraftPatchSchema,
   TRANSCRIPT_SAMPLE_RATE,
   transitionSession,
   type SessionConfig,
+  type SessionLifecycle,
   type SessionStatus,
 } from "@conversation-assistant/shared";
 import { randomUUID } from "node:crypto";
@@ -26,16 +31,65 @@ import type { DataSource } from "typeorm";
 import {
   discardHistory,
   persistEvent,
+  persistReview,
   persistSession,
   persistUsage,
   persistUser,
 } from "../db/persist";
+import { generateSessionReview } from "../history/summary";
+import type { KnowledgeHit } from "../knowledge/types";
+import { pcm16leToWav } from "../history/wav";
 import { SessionEventLog } from "./event-log";
+
+const MAX_RECORDING_BYTES = 60 * 1024 * 1024;
+
+export interface SessionHubHooks {
+  knowledge?: {
+    assertReady(
+      userId: string,
+      sourceIds: string[],
+      proceedWithoutFailed?: boolean,
+    ): Promise<void>;
+    retrieve(userId: string, sourceIds: string[], query: string): Promise<string[]>;
+    retrieveHits?(
+      userId: string,
+      sourceIds: string[],
+      query: string,
+    ): Promise<KnowledgeHit[]>;
+    freezeVersions?(
+      userId: string,
+      sessionId: string,
+      sourceIds: string[],
+    ): Promise<void>;
+  };
+  history?: {
+    saveRecording(
+      sessionId: string,
+      mimeType: string,
+      bytes: Uint8Array,
+    ): Promise<void>;
+    deleteRecording(sessionId: string): Promise<void>;
+    saveSummary(
+      sessionId: string,
+      summary: { status: string; text: string | null; error: string | null },
+    ): Promise<void>;
+    saveReview?(
+      sessionId: string,
+      review: {
+        unansweredQuestions: string[];
+        followUps: string[];
+        feedback: string | null;
+      },
+    ): Promise<void>;
+  };
+  openaiKey?: () => string | null;
+}
 
 export interface LiveSession {
   id: string;
   userId: string;
   status: SessionStatus;
+  lifecycle: SessionLifecycle;
   config: SessionConfig;
   createdAt: string;
   startedAt: Date | null;
@@ -44,6 +98,18 @@ export interface LiveSession {
   transcriptionUnits: number;
   answerTokens: number;
   lastAudioSequence: number;
+}
+
+export interface ReadinessItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface SessionReadiness {
+  ready: boolean;
+  items: ReadinessItem[];
 }
 
 type Listener = (event: SessionEventEnvelope) => void;
@@ -57,6 +123,8 @@ interface RuntimeSession extends LiveSession {
   recentFinals: string[];
   answerAbort: AbortController | null;
   answerGeneration: number;
+  recordedChunks: Uint8Array[];
+  recordedBytes: number;
 }
 
 export class SessionHub {
@@ -66,6 +134,7 @@ export class SessionHub {
     private readonly dataSource: DataSource | null,
     private readonly providerFactory: () => TranscriptionProvider = selectTranscriptionProvider,
     private readonly answerProviderFactory: () => AnswerProvider | null = selectAnswerProvider,
+    private readonly hooks: SessionHubHooks = {},
   ) {}
 
   async createSession(
@@ -73,11 +142,16 @@ export class SessionHub {
     displayName: string,
     rawConfig: unknown,
   ): Promise<LiveSession> {
-    const config = sessionConfigSchema.parse(rawConfig);
+    const parsed = sessionConfigSchema.parse(rawConfig ?? {});
+    const config: SessionConfig = {
+      ...parsed,
+      name: resolveSessionName(parsed.name, parsed.mode),
+    };
     const session: RuntimeSession = {
       id: randomUUID(),
       userId,
       status: "idle",
+      lifecycle: "draft",
       config,
       createdAt: new Date().toISOString(),
       startedAt: null,
@@ -94,6 +168,8 @@ export class SessionHub {
       recentFinals: [],
       answerAbort: null,
       answerGeneration: 0,
+      recordedChunks: [],
+      recordedBytes: 0,
     };
     session.log = new SessionEventLog(session.id);
     this.sessions.set(session.id, session);
@@ -106,13 +182,195 @@ export class SessionHub {
     return this.publicSession(this.requireOwned(sessionId, userId));
   }
 
-  async start(sessionId: string, userId: string): Promise<LiveSession> {
+  listDrafts(userId: string): LiveSession[] {
+    return [...this.sessions.values()]
+      .filter(
+        (session) =>
+          session.userId === userId &&
+          (session.lifecycle === "draft" || session.lifecycle === "ready"),
+      )
+      .map((session) => this.publicSession(session));
+  }
+
+  async hydrateDrafts(): Promise<void> {
+    if (!this.dataSource) {
+      return;
+    }
+    const rows = (await this.dataSource.query(
+      `SELECT * FROM sessions
+        WHERE lifecycle IN ('draft', 'ready')
+          AND ended_at IS NULL`,
+    )) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const id = String(row.id);
+      if (this.sessions.has(id)) {
+        continue;
+      }
+      try {
+        const sourceIds = parseIdList(row.knowledge_source_ids);
+        const config = sessionConfigSchema.parse({
+          mode: row.mode,
+          history: row.history,
+          name: row.name ?? "",
+          description: row.description ?? "",
+          sourceLanguage: row.source_language ?? "auto",
+          readingLanguage: row.reading_language ?? "en",
+          answerLanguage: row.answer_language ?? "en",
+          translationMode: row.translation_mode ?? "off",
+          knowledgeSourceIds: sourceIds,
+          recordAudio: Boolean(row.record_audio),
+          proceedWithoutFailedSources: Boolean(row.proceed_without_failed),
+          proceedWithoutContext: Boolean(row.proceed_without_context),
+          audioDeviceId: (row.audio_device_id as string | null) ?? undefined,
+          captureConsent: parseJsonValue(row.capture_consent) ?? undefined,
+        });
+        const session: RuntimeSession = {
+          id,
+          userId: String(row.user_id),
+          status: "idle",
+          lifecycle: (row.lifecycle as SessionLifecycle) ?? "draft",
+          config,
+          createdAt: new Date(String(row.created_at)).toISOString(),
+          startedAt: null,
+          endedAt: null,
+          audioMs: 0,
+          transcriptionUnits: 0,
+          answerTokens: 0,
+          lastAudioSequence: 0,
+          log: new SessionEventLog(id),
+          listeners: new Set(),
+          transcription: null,
+          lastUsageEmitMs: 0,
+          lastFinalText: null,
+          recentFinals: [],
+          answerAbort: null,
+          answerGeneration: 0,
+          recordedChunks: [],
+          recordedBytes: 0,
+        };
+        this.sessions.set(id, session);
+      } catch {
+        // Skip a draft row that cannot be restored rather than blocking API start.
+      }
+    }
+  }
+
+  async updateDraft(
+    sessionId: string,
+    userId: string,
+    rawPatch: unknown,
+  ): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
+    if (session.status !== "idle") {
+      throw new Error("Only a draft session can be edited.");
+    }
+    const patch = sessionDraftPatchSchema.parse(rawPatch ?? {});
+    const next = sessionConfigSchema.parse({
+      ...session.config,
+      ...patch,
+      knowledgeSourceIds:
+        patch.knowledgeSourceIds ?? session.config.knowledgeSourceIds,
+    });
+    session.config = {
+      ...next,
+      name: resolveSessionName(next.name, next.mode),
+    };
+    session.lifecycle = "draft";
+    await this.persistSession(session);
+    return this.publicSession(session);
+  }
+
+  async readiness(sessionId: string, userId: string): Promise<SessionReadiness> {
+    const session = this.requireOwned(sessionId, userId);
+    return this.buildReadiness(session);
+  }
+
+  async markReady(sessionId: string, userId: string): Promise<LiveSession> {
+    const session = this.requireOwned(sessionId, userId);
+    const readiness = await this.buildReadiness(session);
+    if (!readiness.ready) {
+      throw new Error(
+        readiness.items.find((item) => !item.ok)?.detail ||
+          "The session is not ready to start.",
+      );
+    }
+    session.lifecycle = "ready";
+    await this.persistSession(session);
+    return this.publicSession(session);
+  }
+
+  async start(
+    sessionId: string,
+    userId: string,
+    rawStart: unknown = {},
+  ): Promise<LiveSession> {
+    const session = this.requireOwned(sessionId, userId);
+    const startBody = (rawStart ?? {}) as {
+      captureConsent?: unknown;
+      audioDeviceId?: string | null;
+      proceedWithoutFailedSources?: boolean;
+      proceedWithoutContext?: boolean;
+    };
+    if (startBody.captureConsent) {
+      session.config = {
+        ...session.config,
+        captureConsent: captureConsentSchema.parse(startBody.captureConsent),
+      };
+    }
+    if (startBody.audioDeviceId !== undefined) {
+      session.config = {
+        ...session.config,
+        audioDeviceId: startBody.audioDeviceId,
+      };
+    }
+    if (startBody.proceedWithoutFailedSources !== undefined) {
+      session.config = {
+        ...session.config,
+        proceedWithoutFailedSources: startBody.proceedWithoutFailedSources,
+      };
+    }
+    if (startBody.proceedWithoutContext !== undefined) {
+      session.config = {
+        ...session.config,
+        proceedWithoutContext: startBody.proceedWithoutContext,
+      };
+    }
+    if (!session.config.captureConsent) {
+      throw new Error("Confirm capture permission before starting.");
+    }
+    if (session.config.knowledgeSourceIds.length > 0) {
+      if (!this.hooks.knowledge) {
+        throw new Error(
+          "Process and index selected materials before starting the session.",
+        );
+      }
+      await this.hooks.knowledge.assertReady(
+        userId,
+        session.config.knowledgeSourceIds,
+        session.config.proceedWithoutFailedSources,
+      );
+    }
+    const readiness = await this.buildReadiness(session);
+    if (!readiness.ready) {
+      throw new Error(
+        readiness.items.find((item) => !item.ok)?.detail ||
+          "The session is not ready to start.",
+      );
+    }
+    if (this.hooks.knowledge?.freezeVersions) {
+      await this.hooks.knowledge.freezeVersions(
+        userId,
+        session.id,
+        session.config.knowledgeSourceIds,
+      );
+    }
     session.status = transitionSession(session.status, "capturing");
+    session.lifecycle = "active";
     try {
       await this.ensureTranscription(session);
     } catch (error) {
       session.status = "error";
+      session.lifecycle = "failed";
       await this.persistSession(session);
       throw error;
     }
@@ -129,6 +387,7 @@ export class SessionHub {
   async pause(sessionId: string, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     session.status = transitionSession(session.status, "paused");
+    session.lifecycle = "paused";
     this.stopAnswerGeneration(session);
     this.publish(session, { type: "session.paused", status: "paused" });
     await this.persistSession(session);
@@ -138,6 +397,7 @@ export class SessionHub {
   async resume(sessionId: string, userId: string): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     session.status = transitionSession(session.status, "capturing");
+    session.lifecycle = "active";
     this.publish(session, { type: "session.resumed", status: "capturing" });
     await this.persistSession(session);
     return this.publicSession(session);
@@ -169,6 +429,7 @@ export class SessionHub {
       session.status = transitionSession(session.status, "ended");
     }
     session.endedAt = new Date();
+    session.lifecycle = "processing";
     if (session.transcription) {
       await session.transcription.close();
       session.transcription = null;
@@ -179,9 +440,20 @@ export class SessionHub {
       retainHistory,
     });
     await this.persistSession(session, { retainHistory });
+    await this.finalizeRecording(session, retainHistory);
     if (!retainHistory) {
       await this.discardHistory(session.id);
+      session.lifecycle = lifecycleFromStatus("ended", {
+        started: Boolean(session.startedAt),
+        retainHistory: false,
+      });
+    } else {
+      await this.writeSummary(session);
+      session.lifecycle = "completed";
     }
+    await this.persistSession(session, { retainHistory });
+    session.recordedChunks = [];
+    session.recordedBytes = 0;
     return this.publicSession(session);
   }
 
@@ -221,6 +493,7 @@ export class SessionHub {
     }
     session.lastAudioSequence = sequence;
     const pcm = decodeBase64Pcm(payload);
+    this.captureRecording(session, pcm);
     session.audioMs += audioMsFromPcm16leBytes(pcm.byteLength);
     session.transcriptionUnits = Math.ceil(session.audioMs / 1000);
     await session.transcription?.sendAudio(pcm);
@@ -344,9 +617,33 @@ export class SessionHub {
     });
 
     try {
+      const knowledgeHits = this.hooks.knowledge?.retrieveHits
+        ? await this.hooks.knowledge.retrieveHits(
+            session.userId,
+            session.config.knowledgeSourceIds,
+            question,
+          )
+        : [];
+      const knowledgeContext =
+        knowledgeHits.length > 0
+          ? knowledgeHits.map((hit) => hit.excerpt)
+          : this.hooks.knowledge
+            ? await this.hooks.knowledge.retrieve(
+                session.userId,
+                session.config.knowledgeSourceIds,
+                question,
+              )
+            : [];
+      const knowledgeMissing =
+        session.config.knowledgeSourceIds.length > 0 &&
+        knowledgeHits.length === 0 &&
+        knowledgeContext.length === 0;
       const result = await provider.generate({
         question,
         transcriptContext: session.recentFinals,
+        knowledgeContext,
+        knowledgeHits,
+        knowledgeMissing,
         answerLanguage: session.config.answerLanguage,
         signal: abort.signal,
         onDelta: (delta) => {
@@ -377,7 +674,10 @@ export class SessionHub {
       this.publish(session, {
         type: "answer.completed",
         answerId,
+        questionId,
         text: result.text,
+        sources: knowledgeHits,
+        knowledgeMissing,
       });
       session.answerTokens += result.tokens;
       this.emitUsage(session);
@@ -444,6 +744,7 @@ export class SessionHub {
       id: session.id,
       userId: session.userId,
       status: session.status,
+      lifecycle: session.lifecycle,
       config: session.config,
       createdAt: session.createdAt,
       startedAt: session.startedAt,
@@ -476,6 +777,92 @@ export class SessionHub {
     );
   }
 
+  private async buildReadiness(
+    session: RuntimeSession,
+  ): Promise<SessionReadiness> {
+    const named = Boolean(session.config.name.trim());
+    const hasContext =
+      Boolean(session.config.description.trim()) ||
+      session.config.knowledgeSourceIds.length > 0 ||
+      session.config.proceedWithoutContext ||
+      session.config.knowledgeSourceIds.length === 0;
+    let sourcesOk = true;
+    let sourcesDetail = "No session sources selected.";
+    if (session.config.knowledgeSourceIds.length > 0 && this.hooks.knowledge) {
+      try {
+        await this.hooks.knowledge.assertReady(
+          session.userId,
+          session.config.knowledgeSourceIds,
+          session.config.proceedWithoutFailedSources,
+        );
+        sourcesDetail = session.config.proceedWithoutFailedSources
+          ? "Ready sources will be used. Failed sources were excluded."
+          : "Selected sources are indexed.";
+      } catch (error) {
+        sourcesOk = false;
+        sourcesDetail =
+          error instanceof Error
+            ? error.message
+            : "Process and index selected materials before starting the session.";
+      }
+    }
+    const languagesOk = Boolean(
+      session.config.sourceLanguage &&
+        session.config.readingLanguage &&
+        session.config.answerLanguage,
+    );
+    const audioOk = session.config.audioDeviceId !== null;
+    const permissionsOk = Boolean(session.config.captureConsent);
+    const items: ReadinessItem[] = [
+      {
+        id: "name",
+        label: "Named session",
+        ok: named,
+        detail: named ? session.config.name : "Add a session name.",
+      },
+      {
+        id: "context",
+        label: "Available context",
+        ok: hasContext && sourcesOk,
+        detail: hasContext
+          ? session.config.knowledgeSourceIds.length === 0 &&
+            !session.config.description.trim()
+            ? "Conversation only. Add a description or sources if you want extra context."
+            : sourcesDetail
+          : "Add a description or sources, or choose to proceed without extra context.",
+      },
+      {
+        id: "audio",
+        label: "Audio check",
+        ok: audioOk || session.config.audioDeviceId === undefined,
+        detail:
+          session.config.audioDeviceId === null
+            ? "Select an output device before starting."
+            : "An output device is available.",
+      },
+      {
+        id: "languages",
+        label: "Languages",
+        ok: languagesOk,
+        detail: languagesOk
+          ? `${session.config.sourceLanguage} → ${session.config.answerLanguage}`
+          : "Set source, reading, and answer languages.",
+      },
+      {
+        id: "permissions",
+        label: "Capture and retention",
+        ok: permissionsOk || session.status === "idle",
+        detail: session.config.recordAudio
+          ? "Transcript history and an optional recording can be saved."
+          : "Recording stays off unless you enable it. Confirm capture permission at start.",
+      },
+    ];
+    return {
+      ready: items.every((item) => item.ok),
+      items,
+    };
+  }
+
   private async persistEvent(
     session: RuntimeSession,
     event: SessionEventEnvelope,
@@ -500,13 +887,135 @@ export class SessionHub {
   }
 
   private async discardHistory(sessionId: string): Promise<void> {
+    if (this.hooks.history) {
+      await this.hooks.history.deleteRecording(sessionId);
+    }
     if (!this.dataSource) {
       return;
     }
     await discardHistory(this.dataSource, sessionId);
   }
+
+  private captureRecording(session: RuntimeSession, pcm: Uint8Array): void {
+    if (!session.config.recordAudio) {
+      return;
+    }
+    if (session.recordedBytes + pcm.byteLength > MAX_RECORDING_BYTES) {
+      return;
+    }
+    session.recordedChunks.push(pcm.slice());
+    session.recordedBytes += pcm.byteLength;
+  }
+
+  private async finalizeRecording(
+    session: RuntimeSession,
+    retainHistory: boolean,
+  ): Promise<void> {
+    if (!this.hooks.history) {
+      return;
+    }
+    if (!retainHistory || !session.config.recordAudio || session.recordedBytes === 0) {
+      await this.hooks.history.deleteRecording(session.id);
+      return;
+    }
+    const pcm = concatBytes(session.recordedChunks, session.recordedBytes);
+    await this.hooks.history.saveRecording(
+      session.id,
+      "audio/wav",
+      pcm16leToWav(pcm),
+    );
+  }
+
+  private async writeSummary(session: RuntimeSession): Promise<void> {
+    if (!this.hooks.history) {
+      return;
+    }
+    const events = session.log.durableEvents();
+    const transcript = events
+      .filter((event) => event.payload.type === "transcript.final")
+      .map((event) =>
+        event.payload.type === "transcript.final" ? event.payload.text : "",
+      );
+    const questions = events
+      .filter((event) => event.payload.type === "question.detected")
+      .map((event) =>
+        event.payload.type === "question.detected" ? event.payload.text : "",
+      );
+    const answers = events
+      .filter((event) => event.payload.type === "answer.completed")
+      .map((event) =>
+        event.payload.type === "answer.completed" ? event.payload.text : "",
+      );
+
+    await this.hooks.history.saveSummary(session.id, {
+      status: "pending",
+      text: null,
+      error: null,
+    });
+    try {
+      const review = await generateSessionReview({
+        apiKey: this.hooks.openaiKey?.() ?? null,
+        transcript,
+        questions,
+        answers,
+      });
+      await this.hooks.history.saveSummary(session.id, {
+        status: "ready",
+        text: review.summary,
+        error: null,
+      });
+      if (this.hooks.history.saveReview) {
+        await this.hooks.history.saveReview(session.id, {
+          unansweredQuestions: review.unansweredQuestions,
+          followUps: review.followUps,
+          feedback: review.feedback,
+        });
+      } else if (this.dataSource) {
+        await persistReview(this.dataSource, session.id, {
+          unansweredQuestions: review.unansweredQuestions,
+          followUps: review.followUps,
+          feedback: review.feedback,
+        });
+      }
+    } catch (error) {
+      await this.hooks.history.saveSummary(session.id, {
+        status: "failed",
+        text: null,
+        error:
+          error instanceof Error
+            ? error.message
+            : "A post-session summary could not be generated.",
+      });
+    }
+  }
+}
+
+function concatBytes(chunks: Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 function sessionRetain(config: SessionConfig | undefined): boolean {
   return config?.history === "save";
+}
+
+function parseJsonValue(value: unknown): unknown {
+  if (typeof value !== "string") {
+    return value;
+  }
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
+}
+
+function parseIdList(value: unknown): string[] {
+  const parsed = parseJsonValue(value);
+  return Array.isArray(parsed) ? parsed.map(String) : [];
 }

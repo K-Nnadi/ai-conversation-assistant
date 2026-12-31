@@ -359,4 +359,99 @@ describe("session hub", () => {
       ),
     ).toBe(true);
   });
+
+  test("creates a named draft without starting capture", async () => {
+    const hub = new SessionHub(null, () => new FakeProvider(), () => null);
+    const created = await hub.createSession("user_1", "Dev", {
+      mode: "meeting",
+      history: "discard",
+    });
+    expect(created.status).toBe("idle");
+    expect(created.lifecycle).toBe("draft");
+    expect(created.config.name).toContain("Meeting");
+    expect(created.startedAt).toBeNull();
+    await expect(hub.start(created.id, "user_1")).rejects.toThrow(
+      "Confirm capture permission",
+    );
+  });
+
+  test("does not retain raw audio unless recording was enabled", async () => {
+    const saved: string[] = [];
+    const deleted: string[] = [];
+    const hub = new SessionHub(
+      null,
+      () => new FakeProvider(),
+      () => null,
+      {
+        history: {
+          saveRecording: async (sessionId) => {
+            saved.push(sessionId);
+          },
+          deleteRecording: async (sessionId) => {
+            deleted.push(sessionId);
+          },
+          saveSummary: async () => undefined,
+        },
+      },
+    );
+    const created = await hub.createSession("user_1", "Dev", {
+      ...saveConfig,
+    });
+    expect(created.config.recordAudio).toBe(false);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await hub.end(created.id, "user_1", true);
+    expect(saved).toEqual([]);
+    expect(deleted).toEqual([created.id]);
+  });
+
+  test("restores saved drafts after an API restart", async () => {
+    const dataSource = {
+      async query(sql: string) {
+        if (sql.includes("FROM sessions")) {
+          return [
+            {
+              id: "draft_1",
+              user_id: "user_1",
+              mode: "meeting",
+              history: "save",
+              name: "Weekly sync",
+              description: "",
+              source_language: "auto",
+              reading_language: "en",
+              answer_language: "en",
+              translation_mode: "off",
+              knowledge_source_ids: ["src_1"],
+              record_audio: false,
+              proceed_without_failed: false,
+              proceed_without_context: false,
+              audio_device_id: null,
+              capture_consent: null,
+              lifecycle: "draft",
+              created_at: "2026-12-31T00:00:00.000Z",
+            },
+          ];
+        }
+        return [];
+      },
+    };
+    const hub = new SessionHub(
+      dataSource as unknown as DataSource,
+      () => new FakeProvider(),
+      () => null,
+    );
+    await hub.hydrateDrafts();
+    const drafts = hub.listDrafts("user_1");
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.id).toBe("draft_1");
+    expect(drafts[0]?.config.name).toBe("Weekly sync");
+    expect(drafts[0]?.config.knowledgeSourceIds).toEqual(["src_1"]);
+    expect(drafts[0]?.status).toBe("idle");
+    expect(hub.listDrafts("user_2")).toEqual([]);
+  });
 });

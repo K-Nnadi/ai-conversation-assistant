@@ -18,6 +18,8 @@ export interface AnswerViewState {
   draft: string;
   text: string;
   streaming: boolean;
+  sources: Array<{ sourceId: string; title: string; url: string | null }>;
+  knowledgeMissing: boolean;
 }
 
 export interface TranscriptViewState {
@@ -37,6 +39,8 @@ export const emptyAnswerState: AnswerViewState = {
   draft: "",
   text: "",
   streaming: false,
+  sources: [],
+  knowledgeMissing: false,
 };
 
 export const emptyTranscriptState: TranscriptViewState = {
@@ -108,6 +112,8 @@ export function applySessionEvent(
           draft: "",
           text: "",
           streaming: true,
+          sources: [],
+          knowledgeMissing: false,
         },
       };
     case "answer.delta":
@@ -135,6 +141,8 @@ export function applySessionEvent(
           draft: event.payload.text,
           text: event.payload.text,
           streaming: false,
+          sources: event.payload.sources ?? [],
+          knowledgeMissing: event.payload.knowledgeMissing === true,
         },
       };
     case "session.usage.updated":

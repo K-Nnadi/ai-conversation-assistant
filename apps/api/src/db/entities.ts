@@ -52,6 +52,15 @@ export class SessionEntity {
 
   @Column({ name: "ended_at", type: "timestamptz", nullable: true })
   endedAt!: Date | null;
+
+  @Column({ type: "text" })
+  name!: string;
+
+  @Column({ type: "text" })
+  description!: string;
+
+  @Column({ name: "record_audio", type: "boolean" })
+  recordAudio!: boolean;
 }
 
 @Entity({ name: "session_events" })

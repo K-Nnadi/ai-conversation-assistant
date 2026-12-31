@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const sessionModeSchema = z.enum([
   "interview_practice",
+  "live_assistance",
   "technical_qa",
   "meeting",
   "translation",
@@ -17,6 +18,18 @@ export const sessionStatusSchema = z.enum([
 ]);
 export type SessionStatus = z.infer<typeof sessionStatusSchema>;
 
+export const sessionLifecycleSchema = z.enum([
+  "draft",
+  "ready",
+  "active",
+  "paused",
+  "processing",
+  "completed",
+  "cancelled",
+  "failed",
+]);
+export type SessionLifecycle = z.infer<typeof sessionLifecycleSchema>;
+
 export const historyPreferenceSchema = z.enum(["save", "discard"]);
 export type HistoryPreference = z.infer<typeof historyPreferenceSchema>;
 
@@ -30,17 +43,61 @@ export type CaptureConsent = z.infer<typeof captureConsentSchema>;
 export const sessionConfigSchema = z.object({
   mode: sessionModeSchema,
   history: historyPreferenceSchema,
+  name: z.string().trim().max(120).default(""),
+  description: z.string().trim().max(2000).default(""),
   sourceLanguage: z.string().min(2).default("auto"),
   readingLanguage: z.string().min(2).default("en"),
   answerLanguage: z.string().min(2).default("en"),
   translationMode: z.enum(["off", "questions", "full"]).default("off"),
   knowledgeSourceIds: z.array(z.string()).default([]),
-  captureConsent: captureConsentSchema,
+  recordAudio: z.boolean().default(false),
+  proceedWithoutFailedSources: z.boolean().default(false),
+  proceedWithoutContext: z.boolean().default(false),
+  audioDeviceId: z.string().trim().max(240).nullable().optional(),
+  captureConsent: captureConsentSchema.optional(),
 });
 export type SessionConfig = z.infer<typeof sessionConfigSchema>;
 
+export const sessionDraftPatchSchema = sessionConfigSchema
+  .omit({ captureConsent: true })
+  .partial()
+  .extend({
+    captureConsent: captureConsentSchema.optional(),
+  });
+export type SessionDraftPatch = z.infer<typeof sessionDraftPatchSchema>;
+
+export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
+  interview_practice: "Interview practice",
+  live_assistance: "Permitted live assistance",
+  technical_qa: "Technical Q&A",
+  meeting: "Meeting",
+  translation: "Translation",
+};
+
+export function generateSessionTitle(
+  mode: SessionMode,
+  at: Date = new Date(),
+): string {
+  const day = at.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return `${SESSION_MODE_LABELS[mode]} · ${day}`;
+}
+
+export function resolveSessionName(
+  name: string | undefined,
+  mode: SessionMode,
+  at: Date = new Date(),
+): string {
+  const trimmed = name?.trim() ?? "";
+  return trimmed || generateSessionTitle(mode, at);
+}
+
 const allowedTransitions: Record<SessionStatus, readonly SessionStatus[]> = {
-  idle: ["capturing", "error"],
+  idle: ["capturing", "error", "ended"],
   capturing: ["paused", "ended", "error"],
   paused: ["capturing", "ended", "error"],
   ended: ["idle"],
@@ -66,4 +123,25 @@ export function transitionSession(
 
 export function isCaptureActive(status: SessionStatus): boolean {
   return status === "capturing";
+}
+
+export function lifecycleFromStatus(
+  status: SessionStatus,
+  options: { ready?: boolean; retainHistory?: boolean; started?: boolean } = {},
+): SessionLifecycle {
+  switch (status) {
+    case "capturing":
+      return "active";
+    case "paused":
+      return "paused";
+    case "error":
+      return "failed";
+    case "ended":
+      if (!options.started) {
+        return "cancelled";
+      }
+      return options.retainHistory === false ? "cancelled" : "completed";
+    default:
+      return options.ready ? "ready" : "draft";
+  }
 }

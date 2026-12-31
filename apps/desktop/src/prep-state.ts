@@ -1,0 +1,71 @@
+import type { SessionMode } from "@conversation-assistant/shared";
+
+export interface PrepState {
+  draftId: string | null;
+  name: string;
+  description: string;
+  mode: SessionMode;
+  sourceLanguage: string;
+  readingLanguage: string;
+  answerLanguage: string;
+  translationMode: "off" | "questions" | "full";
+  selectedSourceIds: string[];
+  recordAudio: boolean;
+  saveHistory: boolean;
+  proceedWithoutFailedSources: boolean;
+  proceedWithoutContext: boolean;
+}
+
+const STORAGE_KEY = "conversation-assistant-prep";
+
+export const emptyPrepState: PrepState = {
+  draftId: null,
+  name: "",
+  description: "",
+  mode: "technical_qa",
+  sourceLanguage: "auto",
+  readingLanguage: "en",
+  answerLanguage: "en",
+  translationMode: "off",
+  selectedSourceIds: [],
+  recordAudio: false,
+  saveHistory: false,
+  proceedWithoutFailedSources: false,
+  proceedWithoutContext: false,
+};
+
+export function loadPrepState(): PrepState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return { ...emptyPrepState };
+    }
+    const parsed = JSON.parse(raw) as Partial<PrepState>;
+    return {
+      draftId: typeof parsed.draftId === "string" ? parsed.draftId : null,
+      name: typeof parsed.name === "string" ? parsed.name : "",
+      description: typeof parsed.description === "string" ? parsed.description : "",
+      mode: parsed.mode ?? "technical_qa",
+      sourceLanguage:
+        typeof parsed.sourceLanguage === "string" ? parsed.sourceLanguage : "auto",
+      readingLanguage:
+        typeof parsed.readingLanguage === "string" ? parsed.readingLanguage : "en",
+      answerLanguage:
+        typeof parsed.answerLanguage === "string" ? parsed.answerLanguage : "en",
+      translationMode: parsed.translationMode ?? "off",
+      selectedSourceIds: Array.isArray(parsed.selectedSourceIds)
+        ? parsed.selectedSourceIds.filter((id) => typeof id === "string")
+        : [],
+      recordAudio: parsed.recordAudio === true,
+      saveHistory: parsed.saveHistory === true,
+      proceedWithoutFailedSources: parsed.proceedWithoutFailedSources === true,
+      proceedWithoutContext: parsed.proceedWithoutContext === true,
+    };
+  } catch {
+    return { ...emptyPrepState };
+  }
+}
+
+export function savePrepState(state: PrepState): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}

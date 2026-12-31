@@ -34,9 +34,19 @@ export class TranscriptionUnavailableError extends Error {
   }
 }
 
+export interface AnswerKnowledgeHit {
+  sourceId: string;
+  title: string;
+  url: string | null;
+  excerpt: string;
+}
+
 export interface AnswerGenerateOptions {
   question: string;
   transcriptContext: string[];
+  knowledgeContext?: string[];
+  knowledgeHits?: AnswerKnowledgeHit[];
+  knowledgeMissing?: boolean;
   answerLanguage?: string;
   onDelta: (delta: string) => void;
   signal?: AbortSignal;

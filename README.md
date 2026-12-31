@@ -31,9 +31,11 @@ In a second terminal:
 bun run dev:desktop
 ```
 
-The overlay never captures on launch. Confirm permission, choose an output device, then press Start. Captured PCM is streamed to the API for transcription and is not written to disk. Pause stops the uplink and freezes the transcript. Stop ends the session.
+The overlay never captures on launch. Confirm permission, choose an output device, then press Start. Captured PCM is streamed to the API for transcription. Raw audio is retained only when **Keep a recording of this session** is enabled. Pause stops the uplink and freezes the transcript. Stop ends the session.
 
-After a detected question, the overlay shows a suggested reply. Tap **Reply** to ask for a suggestion from the latest transcript if auto-detect misses it. Generated replies need an OpenAI key in overlay settings or `OPENAI_API_KEY`. Without that key, the overlay shows an error instead of inventing an answer. Answers stay general talking points unless you later add a knowledge base.
+Use the pencil button to open preparation. A session starts as a saved draft; preparation never starts audio capture. Set or leave blank the name, choose a mode, add a description, languages, PDF/Word/Markdown/text files, reference URLs, and existing knowledge for that session only. Each source shows pending, processing, ready, or failed, with retry and remove. Review the readiness checklist, then start capture from the live overlay. Use the list button to search saved sessions by name, transcript, or question; sort by date or duration; filter by mode and recording status; review transcripts, questions, answers, and source references; replay audio only when a recording exists; and rename, export, delete a recording, or delete the session.
+
+After a detected question, the overlay shows a suggested reply. Tap **Reply** to ask for a suggestion from the latest transcript if auto-detect misses it. Generated replies need an OpenAI key in overlay settings or `OPENAI_API_KEY`. Without that key, the overlay shows an error instead of inventing an answer. Indexed knowledge is used as untrusted reference material when it matches the question.
 
 See [docs/phase-2-transcription.md](docs/phase-2-transcription.md) for transcription providers and [docs/phase-3-replies.md](docs/phase-3-replies.md) for the reply path.
 
