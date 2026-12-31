@@ -12,6 +12,10 @@ The API owns commercial access. The desktop overlay can show remaining allowance
 
 Premium is not part of this release.
 
+No user type receives a paid plan without payment. Every signed-in user, including the development account `dev-user`, starts on the 15-minute free trial. Session pass and Pro are granted only after Stripe confirms payment. Missing Stripe keys fail checkout; they do not unlock paid access.
+
+For local testing without Stripe, set `BILLING_TEST_USER_IDS` to a comma-separated list such as `dev-user`. Those users receive a 100-hour Pro allowance and the overlay shows the plan as Test. Other users stay on the normal trial and paid plans.
+
 ## Environment
 
 Set these on the API only:
@@ -20,6 +24,7 @@ Set these on the API only:
 - `STRIPE_WEBHOOK_SECRET`
 - `STRIPE_PRICE_SESSION_PASS`
 - `STRIPE_PRICE_PRO`
+- `BILLING_TEST_USER_IDS` (optional, local testing only)
 
 Optional return URLs: `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL`.
 

@@ -41,7 +41,7 @@ After a detected question, the overlay shows a suggested reply. Tap **Reply** to
 
 See [docs/phase-2-transcription.md](docs/phase-2-transcription.md) for transcription providers and [docs/phase-3-replies.md](docs/phase-3-replies.md) for the reply path.
 
-Billing uses a 15-minute free trial, a one-off session pass, and a Pro subscription. The overlay shows remaining allowance. Stripe secret keys and webhook secrets stay in environment variables on the API. If those keys are missing, checkout and webhook verification fail with a clear error instead of granting paid access. See [docs/billing.md](docs/billing.md).
+Billing uses a 15-minute free trial, a one-off session pass, and a Pro subscription. The overlay shows remaining allowance. Stripe secret keys and webhook secrets stay in environment variables on the API. If those keys are missing, checkout and webhook verification fail with a clear error instead of granting paid access. To test without Stripe, set `BILLING_TEST_USER_IDS=dev-user` on the API. See [docs/billing.md](docs/billing.md).
 
 ## Mobile companion
 

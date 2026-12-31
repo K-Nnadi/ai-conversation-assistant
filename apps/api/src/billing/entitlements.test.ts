@@ -66,4 +66,31 @@ describe("entitlement checks", () => {
     expect(pro.plan).toBe("pro");
     expect(pro.remainingMs).toBe(PLANS.pro.allowanceMs);
   });
+
+  test("grants listed test users a long allowance without Stripe", async () => {
+    const previous = process.env.BILLING_TEST_USER_IDS;
+    process.env.BILLING_TEST_USER_IDS = "dev-user";
+    try {
+      const service = new EntitlementService(new MemoryEntitlementStore());
+      const ordinary = await service.snapshot("user_1");
+      expect(ordinary.plan).toBe("free");
+      expect(ordinary.planName).toBe("Free trial");
+
+      const tester = await service.snapshot("dev-user");
+      expect(tester.plan).toBe("pro");
+      expect(tester.planName).toBe("Test");
+      expect(tester.remainingMinutes).toBe(6000);
+
+      await service.consume("dev-user", 60_000);
+      const again = await service.snapshot("dev-user");
+      expect(again.consumedMs).toBe(60_000);
+      expect(again.remainingMs).toBe(tester.allowanceMs - 60_000);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.BILLING_TEST_USER_IDS;
+      } else {
+        process.env.BILLING_TEST_USER_IDS = previous;
+      }
+    }
+  });
 });

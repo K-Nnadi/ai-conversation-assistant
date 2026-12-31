@@ -8,6 +8,10 @@ import {
   type PlanId,
 } from "./plans";
 import type { EntitlementStore } from "./entitlement-store";
+import {
+  BILLING_TEST_ALLOWANCE_MS,
+  isBillingTestUser,
+} from "./test-users";
 import type {
   ConsumeResult,
   EntitlementRecord,
@@ -32,12 +36,12 @@ export class EntitlementService {
     displayName?: string,
   ): Promise<EntitlementSnapshot> {
     const record = await this.ensureTrial(userId, displayName);
-    return toSnapshot(record);
+    return toSnapshot(await this.ensureTestGrant(record));
   }
 
   async assertCanStart(userId: string, displayName?: string): Promise<void> {
     const record = await this.refreshExpiry(
-      await this.ensureTrial(userId, displayName),
+      await this.ensureTestGrant(await this.ensureTrial(userId, displayName)),
     );
     if (remainingMs(record.allowanceMs, record.consumedMs) <= 0) {
       throw new EntitlementError(ALLOWANCE_EXHAUSTED_MESSAGE, 402);
@@ -50,7 +54,7 @@ export class EntitlementService {
     displayName?: string,
   ): Promise<ConsumeResult> {
     const record = await this.refreshExpiry(
-      await this.ensureTrial(userId, displayName),
+      await this.ensureTestGrant(await this.ensureTrial(userId, displayName)),
     );
     const meteredAudioMs = Math.max(0, Math.round(audioMs));
     const requested = entitlementMsFromAudioMs(meteredAudioMs);
@@ -250,6 +254,33 @@ export class EntitlementService {
     return created;
   }
 
+  private async ensureTestGrant(
+    record: EntitlementRecord,
+  ): Promise<EntitlementRecord> {
+    if (!isBillingTestUser(record.userId)) {
+      return record;
+    }
+    if (
+      record.plan === "pro" &&
+      record.status === "active" &&
+      record.allowanceMs >= BILLING_TEST_ALLOWANCE_MS
+    ) {
+      return record;
+    }
+    const next: EntitlementRecord = {
+      ...record,
+      plan: "pro",
+      status: "active",
+      allowanceMs: BILLING_TEST_ALLOWANCE_MS,
+      consumedMs: 0,
+      periodStart: new Date().toISOString(),
+      periodEnd: null,
+      cancelAtPeriodEnd: false,
+    };
+    await this.store.saveEntitlement(next);
+    return next;
+  }
+
   private async refreshExpiry(
     record: EntitlementRecord,
   ): Promise<EntitlementRecord> {
@@ -316,7 +347,7 @@ export function toSnapshot(record: EntitlementRecord): EntitlementSnapshot {
   const remaining = remainingMs(record.allowanceMs, record.consumedMs);
   return {
     plan: record.plan,
-    planName: PLANS[record.plan].name,
+    planName: isBillingTestUser(record.userId) ? "Test" : PLANS[record.plan].name,
     status: remaining <= 0 && record.status === "active" ? "exhausted" : record.status,
     allowanceMs: record.allowanceMs,
     consumedMs: record.consumedMs,
