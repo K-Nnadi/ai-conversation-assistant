@@ -1,6 +1,11 @@
-import { SESSION_MODE_LABELS, type SessionMode } from "@conversation-assistant/shared";
+import {
+  SESSION_MODE_LABELS,
+  formatSessionWhen,
+  historyPage,
+  type SessionMode,
+} from "@conversation-assistant/shared";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import {
   deleteHistory,
   getHistory,
@@ -23,6 +28,8 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
   const [rename, setRename] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const paged = historyPage(sessions, page);
 
   async function refresh() {
     const listed = await listHistory({
@@ -39,6 +46,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
   }
 
   useEffect(() => {
+    setPage(0);
     void refresh().catch((loadError: unknown) => {
       setError(loadError instanceof Error ? loadError.message : String(loadError));
     });
@@ -69,8 +77,8 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
         placeholderTextColor={colors.muted}
         onChangeText={setQuery}
       />
-      {error ? <Text style={styles.dangerText}>{error}</Text> : null}
-      {notice ? <Text style={styles.muted}>{notice}</Text> : null}
+      {!selected && error ? <Text style={styles.dangerText}>{error}</Text> : null}
+      {!selected && notice ? <Text style={styles.muted}>{notice}</Text> : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>Saved sessions</Text>
@@ -79,29 +87,68 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
             {query.trim() ? "No sessions match these filters." : "No saved sessions yet."}
           </Text>
         ) : (
-          sessions.map((session) => (
-            <Pressable
-              key={session.id}
-              style={styles.secondaryButton}
-              onPress={() => {
-                void openSession(session.id).catch((loadError: unknown) => {
-                  setError(
-                    loadError instanceof Error ? loadError.message : String(loadError),
-                  );
-                });
-              }}
-            >
-              <Text style={styles.secondaryButtonText}>
-                {session.name || "Untitled session"} ·{" "}
-                {SESSION_MODE_LABELS[session.mode as SessionMode] ?? session.mode}
-              </Text>
-            </Pressable>
-          ))
+          <>
+            {paged.items.map((session) => {
+              const when = formatSessionWhen(session.endedAt, session.startedAt);
+              return (
+                <Pressable
+                  key={session.id}
+                  style={styles.secondaryButton}
+                  onPress={() => {
+                    void openSession(session.id).catch((loadError: unknown) => {
+                      setError(
+                        loadError instanceof Error ? loadError.message : String(loadError),
+                      );
+                    });
+                  }}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {session.name || "Untitled session"} ·{" "}
+                    {SESSION_MODE_LABELS[session.mode as SessionMode] ?? session.mode}
+                    {when ? ` · ${when}` : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {paged.pageCount > 1 ? (
+              <View style={styles.row}>
+                <Pressable
+                  style={styles.secondaryButton}
+                  disabled={paged.page === 0}
+                  onPress={() => setPage(paged.page - 1)}
+                >
+                  <Text style={styles.secondaryButtonText}>Previous</Text>
+                </Pressable>
+                <Text style={styles.muted}>
+                  {paged.start}–{paged.end} of {sessions.length}
+                </Text>
+                <Pressable
+                  style={styles.secondaryButton}
+                  disabled={paged.page >= paged.pageCount - 1}
+                  onPress={() => setPage(paged.page + 1)}
+                >
+                  <Text style={styles.secondaryButtonText}>Next</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </>
         )}
       </View>
 
-      {selected ? (
-        <View style={styles.card}>
+      <Modal
+        visible={selected !== null}
+        animationType="slide"
+        onRequestClose={() => setSelected(null)}
+      >
+        {selected ? (
+          <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+            <Pressable onPress={() => setSelected(null)}>
+              <Text style={{ color: colors.accent }}>Close</Text>
+            </Pressable>
+            <Text style={styles.title}>{selected.name || "Untitled session"}</Text>
+            {error ? <Text style={styles.dangerText}>{error}</Text> : null}
+            {notice ? <Text style={styles.muted}>{notice}</Text> : null}
+            <View style={styles.card}>
           <Text style={styles.label}>Review</Text>
           <TextInput style={styles.input} value={rename} onChangeText={setRename} />
           <Pressable
@@ -125,7 +172,8 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
             <Text style={styles.secondaryButtonText}>Rename</Text>
           </Pressable>
           <Text style={styles.muted}>
-            {selected.endedAt?.slice(0, 10) ?? "No date"} · {selected.lifecycle} ·{" "}
+            {formatSessionWhen(selected.endedAt, selected.startedAt) || "No date"} ·{" "}
+            {selected.lifecycle} ·{" "}
             {selected.hasRecording ? "recording available" : "transcript only"}
           </Text>
 
@@ -216,8 +264,10 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
           >
             <Text style={styles.secondaryButtonText}>Delete session</Text>
           </Pressable>
-        </View>
-      ) : null}
+            </View>
+          </ScrollView>
+        ) : null}
+      </Modal>
     </ScrollView>
   );
 }

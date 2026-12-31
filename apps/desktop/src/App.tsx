@@ -316,6 +316,9 @@ export function App() {
         setSettingsOpen(false);
         return;
       }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        return;
+      }
       if (view !== "live") {
         setView("live");
       }

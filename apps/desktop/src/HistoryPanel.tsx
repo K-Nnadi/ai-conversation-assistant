@@ -1,5 +1,10 @@
-import { Button, Select, Text, TextInput } from "@mantine/core";
-import { SESSION_MODE_LABELS, type SessionMode } from "@conversation-assistant/shared";
+import { Button, Modal, Select, Text, TextInput } from "@mantine/core";
+import {
+  SESSION_MODE_LABELS,
+  formatSessionWhen,
+  historyPage,
+  type SessionMode,
+} from "@conversation-assistant/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   deleteHistory,
@@ -27,7 +32,9 @@ export function HistoryPanel() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const paged = historyPage(sessions, page);
 
   async function refresh() {
     const listed = await listHistory({
@@ -45,6 +52,7 @@ export function HistoryPanel() {
   }
 
   useEffect(() => {
+    setPage(0);
     setLoading(true);
     void refresh()
       .catch((loadError: unknown) => {
@@ -90,8 +98,17 @@ export function HistoryPanel() {
     }
   }
 
+  function closeSession() {
+    setSelected(null);
+    setConfirmDelete(false);
+    if (audioUrl) {
+      URL.revokeObjectURL(audioUrl);
+      setAudioUrl(null);
+    }
+  }
+
   return (
-    <div className="ios-scroll">
+    <div className="ios-scroll history-panel">
       <Text className="footnote" mb="sm">
         Review saved sessions. A transcript-only session has no audio recording.
       </Text>
@@ -172,31 +189,75 @@ export function HistoryPanel() {
               </Text>
             </div>
           ) : (
-            sessions.map((session) => (
-              <button
-                type="button"
-                className={`history-row${selected?.id === session.id ? " is-selected" : ""}`}
-                key={session.id}
-                aria-current={selected?.id === session.id ? "true" : undefined}
-                onClick={() => {
-                  void openSession(session.id);
-                }}
-              >
-                <Text size="sm">{session.name || "Untitled session"}</Text>
-                <Text size="xs" c="dimmed">
-                  {modeLabel(session.mode)}
-                  {session.endedAt ? ` · ${session.endedAt.slice(0, 10)}` : ""}
-                  {session.hasRecording ? " · recording" : " · transcript only"}
-                </Text>
-              </button>
-            ))
+            <>
+              {paged.items.map((session) => {
+                const when = formatSessionWhen(session.endedAt, session.startedAt);
+                return (
+                  <button
+                    type="button"
+                    className={`history-row${selected?.id === session.id ? " is-selected" : ""}`}
+                    key={session.id}
+                    aria-haspopup="dialog"
+                    aria-current={selected?.id === session.id ? "true" : undefined}
+                    onClick={() => {
+                      void openSession(session.id);
+                    }}
+                  >
+                    <Text size="sm">{session.name || "Untitled session"}</Text>
+                    <Text size="xs" c="dimmed">
+                      {modeLabel(session.mode)}
+                      {when ? ` · ${when}` : ""}
+                      {session.hasRecording ? " · recording" : " · transcript only"}
+                    </Text>
+                  </button>
+                );
+              })}
+              {paged.pageCount > 1 ? (
+                <div className="history-pager">
+                  <Button
+                    variant="light"
+                    radius="xl"
+                    disabled={paged.page === 0}
+                    onClick={() => setPage(paged.page - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <Text size="xs" c="dimmed">
+                    {paged.start}–{paged.end} of {sessions.length}
+                  </Text>
+                  <Button
+                    variant="light"
+                    radius="xl"
+                    disabled={paged.page >= paged.pageCount - 1}
+                    onClick={() => setPage(paged.page + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </div>
 
-      {selected ? (
-        <div className="ios-section">
-          <div className="section-label">Review</div>
+      <Modal
+        opened={selected !== null}
+        onClose={closeSession}
+        title={selected?.name || "Untitled session"}
+        centered
+        radius="lg"
+        size="70%"
+        padding="md"
+        overlayProps={{ backgroundOpacity: 0.55, blur: 8 }}
+        closeButtonProps={{ "aria-label": "Close session" }}
+        classNames={{
+          content: "history-modal-content",
+          header: "history-modal-header",
+          body: "history-modal-body",
+          title: "history-modal-title",
+        }}
+      >
+        {selected ? (
           <div className="grouped">
             <div className="grouped-row">
               <TextInput
@@ -235,7 +296,7 @@ export function HistoryPanel() {
             </div>
             <div className="grouped-row">
               <Text size="sm">
-                {selected.endedAt?.slice(0, 10) ?? "No date"} ·{" "}
+                {formatSessionWhen(selected.endedAt, selected.startedAt) || "No date"} ·{" "}
                 {formatDuration(selected.durationMs)} · {selected.lifecycle} ·{" "}
                 {modeLabel(selected.mode)}
               </Text>
@@ -457,8 +518,7 @@ export function HistoryPanel() {
                         setError(null);
                         try {
                           await deleteHistory(selected.id);
-                          setSelected(null);
-                          setConfirmDelete(false);
+                          closeSession();
                           await refresh();
                           setNotice("Session deleted.");
                         } catch {
@@ -492,16 +552,30 @@ export function HistoryPanel() {
                 </Button>
               )}
             </div>
+            {notice ? (
+              <div className="grouped-row">
+                <Text size="sm" c="teal" role="status">
+                  {notice}
+                </Text>
+              </div>
+            ) : null}
+            {error ? (
+              <div className="grouped-row">
+                <Text size="sm" c="red" role="alert">
+                  {error}
+                </Text>
+              </div>
+            ) : null}
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </Modal>
 
-      {notice ? (
+      {!selected && notice ? (
         <Text size="sm" c="teal" mt="sm" role="status">
           {notice}
         </Text>
       ) : null}
-      {error ? (
+      {!selected && error ? (
         <Text size="sm" c="red" mt="sm" role="alert">
           {error}
         </Text>

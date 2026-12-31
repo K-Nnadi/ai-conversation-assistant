@@ -21,6 +21,11 @@ export {
   type SessionMode,
   type SessionStatus,
 } from "./session";
+export {
+  HISTORY_PAGE_SIZE,
+  formatSessionWhen,
+  historyPage,
+} from "./history-list";
 export { clampMeter, computeLevel, type LevelReading } from "./audio";
 export {
   TRANSCRIPT_CHANNELS,
