@@ -56,16 +56,29 @@ const idleSnapshot: CaptureSnapshot = {
   error: null,
 };
 
-function statusColor(status: CaptureSnapshot["status"]): string {
+function statusLabel(status: CaptureSnapshot["status"]): string {
   switch (status) {
     case "capturing":
-      return "teal";
+      return "Capturing";
     case "paused":
-      return "yellow";
+      return "Paused";
     case "error":
-      return "red";
+      return "Error";
     default:
-      return "gray";
+      return "Idle";
+  }
+}
+
+function statusMark(status: CaptureSnapshot["status"]): string {
+  switch (status) {
+    case "capturing":
+      return "●";
+    case "paused":
+      return "❚❚";
+    case "error":
+      return "!";
+    default:
+      return "○";
   }
 }
 
@@ -294,8 +307,41 @@ export function App() {
   const paused = snapshot.status === "paused";
   const active = capturing || paused;
 
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") {
+        return;
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return;
+      }
+      if (view !== "live") {
+        setView("live");
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen, view]);
+
   const dark = colorScheme === "dark";
   const fullyOpaque = opacity >= 100;
+  const startBlockedReason = !consent
+    ? "Turn on permission to capture this audio to enable Start."
+    : devices.length === 0
+      ? "Choose an output device before starting."
+      : busy
+        ? "Wait for the current action to finish."
+        : capturing || paused
+          ? "A session is already running. Pause or stop it first."
+          : null;
+  const replyBlockedReason = !capturing
+    ? "Start capture to request a reply."
+    : transcript.lines.length === 0
+      ? "A reply needs at least one transcript line."
+      : busy
+        ? "Wait for the current action to finish."
+        : null;
 
   return (
     <div className="overlay-shell">
@@ -316,13 +362,15 @@ export function App() {
       >
         <Group
           justify="space-between"
+          align="flex-start"
           px="md"
           pt="md"
           pb="xs"
-          className="drag-region"
+          className="drag-region overlay-header"
           data-tauri-drag-region
+          wrap="nowrap"
         >
-          <div data-tauri-drag-region>
+          <div className="overlay-header-title" data-tauri-drag-region>
             <Title order={3} className="nav-title" data-tauri-drag-region>
               Assistant
             </Title>
@@ -334,51 +382,92 @@ export function App() {
                   : "Live conversation"}
             </Text>
           </div>
-          <Group gap="xs">
-            <span className="status-pill" style={{ background: statusColor(snapshot.status) === "gray" ? "rgba(142,142,147,0.28)" : undefined, color: statusColor(snapshot.status) === "teal" ? "#30d158" : statusColor(snapshot.status) === "yellow" ? "#ffd60a" : statusColor(snapshot.status) === "red" ? "#ff453a" : undefined }}>
-              {snapshot.status}
+          <Group gap={6} className="header-actions" wrap="nowrap" justify="flex-end">
+            <span
+              className={`status-pill status-${snapshot.status}`}
+              role="status"
+              aria-live="polite"
+            >
+              <span className="status-mark" aria-hidden="true">
+                {statusMark(snapshot.status)}
+              </span>
+              <span className="visually-hidden">Status: </span>
+              {statusLabel(snapshot.status)}
             </span>
             <button
               type="button"
-              className="gear-button"
+              className={`gear-button${view === "prepare" && !settingsOpen ? " is-active" : ""}`}
               aria-label="Open preparation"
+              title="Open preparation"
+              aria-pressed={view === "prepare" && !settingsOpen}
               onClick={() => {
                 setSettingsOpen(false);
                 setView("prepare");
               }}
             >
-              ✎
+              <span className="gear-glyph" aria-hidden="true">
+                ✎
+              </span>
+              <span className="gear-label">Prepare</span>
             </button>
             <button
               type="button"
-              className="gear-button"
+              className={`gear-button${view === "history" && !settingsOpen ? " is-active" : ""}`}
               aria-label="Open history"
+              title="Open history"
+              aria-pressed={view === "history" && !settingsOpen}
               onClick={() => {
                 setSettingsOpen(false);
                 setView("history");
               }}
             >
-              ☰
+              <span className="gear-glyph" aria-hidden="true">
+                ☰
+              </span>
+              <span className="gear-label">History</span>
             </button>
             <button
               type="button"
-              className="gear-button"
+              className={`gear-button${settingsOpen ? " is-active" : ""}`}
               aria-label="Open settings"
-              onClick={() => setSettingsOpen(true)}
-              disabled={active}
+              title={
+                active
+                  ? "Stop the session to open settings"
+                  : "Open settings"
+              }
+              aria-pressed={settingsOpen}
+              aria-disabled={active}
+              aria-describedby={active ? "settings-disabled-reason" : undefined}
+              onClick={() => {
+                if (!active) {
+                  setSettingsOpen(true);
+                }
+              }}
             >
-              ⚙
+              <span className="gear-glyph" aria-hidden="true">
+                ⚙
+              </span>
+              <span className="gear-label">Settings</span>
             </button>
             <button
               type="button"
               className="gear-button close-button"
               aria-label="Close overlay"
+              title="Close overlay"
               onClick={() => {
                 void handleClose();
               }}
             >
-              ×
+              <span className="gear-glyph" aria-hidden="true">
+                ×
+              </span>
+              <span className="gear-label">Close</span>
             </button>
+            {active ? (
+              <span id="settings-disabled-reason" className="visually-hidden">
+                Stop the session to open settings.
+              </span>
+            ) : null}
           </Group>
         </Group>
 
@@ -428,12 +517,22 @@ export function App() {
                 </div>
                 <div className="grouped-row">
                   <Group justify="space-between" mb={6}>
-                    <Text size="sm">Level</Text>
-                    <Text size="xs" c="dimmed">
-                      {snapshot.peak.toFixed(2)}
+                    <Text size="sm" id="audio-level-label">
+                      Level
+                    </Text>
+                    <Text size="xs" className="meter-value">
+                      {Math.round(clampMeter(snapshot.peak) * 100)}%
                     </Text>
                   </Group>
-                  <div className="meter-track">
+                  <div
+                    className="meter-track"
+                    role="meter"
+                    aria-labelledby="audio-level-label"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(clampMeter(snapshot.peak) * 100)}
+                    aria-valuetext={`${Math.round(clampMeter(snapshot.peak) * 100)} percent`}
+                  >
                     <div className="meter-fill" style={{ width: meterWidth }} />
                   </div>
                 </div>
@@ -486,6 +585,8 @@ export function App() {
                     void handleReply();
                   }}
                   disabled={!capturing || busy || transcript.lines.length === 0}
+                  title={replyBlockedReason ?? "Request a suggested reply"}
+                  aria-label="Request a suggested reply"
                 >
                   Reply
                 </button>
@@ -593,7 +694,7 @@ export function App() {
                 </div>
               </div>
               {billingError ? (
-                <Text className="footnote" c="orange">
+                <Text className="footnote" c="orange" role="alert">
                   {billingError}
                 </Text>
               ) : (
@@ -655,15 +756,18 @@ export function App() {
                   />
                 </div>
                 <div className="grouped-row">
-                  <Text size="sm" mb={6}>
-                    Opacity
-                  </Text>
+                  <label className="field-label" id="overlay-opacity-label">
+                    Opacity {opacity}%
+                  </label>
                   <Slider
+                    id="overlay-opacity"
                     min={40}
                     max={100}
                     value={opacity}
                     onChange={setOpacity}
                     label={(value) => `${value}%`}
+                    thumbLabel="Overlay opacity"
+                    thumbProps={{ "aria-labelledby": "overlay-opacity-label" }}
                   />
                 </div>
               </div>
@@ -675,17 +779,17 @@ export function App() {
               {snapshot.deviceName ? ` · ${snapshot.deviceName}` : ""}
             </Text>
             {snapshot.error ? (
-              <Text size="sm" c="red" mt="xs">
+              <Text size="sm" c="red" mt="xs" role="alert">
                 {snapshot.error}
               </Text>
             ) : null}
             {sessionError ? (
-              <Text size="sm" c="red" mt="xs">
+              <Text size="sm" c="red" mt="xs" role="alert">
                 {sessionError}
               </Text>
             ) : null}
             {transcript.error ? (
-              <Text size="sm" c="red" mt="xs">
+              <Text size="sm" c="red" mt="xs" role="alert">
                 {transcript.error}
               </Text>
             ) : null}
@@ -704,12 +808,28 @@ export function App() {
                 Back to live overlay
               </Button>
             ) : null}
+            {view === "live" && startBlockedReason ? (
+              <Text className="action-hint" id="start-blocked-reason">
+                {startBlockedReason}
+              </Text>
+            ) : null}
+            {active ? (
+              <Text className="action-hint">
+                Settings stay closed while a session is running. Stop capture to
+                change keys.
+              </Text>
+            ) : null}
             <div className="ios-actions">
               <Button
                 onClick={() => {
                   void handleStart();
                 }}
                 disabled={!consent || busy || capturing || paused || devices.length === 0}
+                aria-describedby={
+                  view === "live" && startBlockedReason
+                    ? "start-blocked-reason"
+                    : undefined
+                }
               >
                 Start
               </Button>
@@ -719,6 +839,13 @@ export function App() {
                   void handlePauseOrResume();
                 }}
                 disabled={busy || (!capturing && !paused)}
+                title={
+                  !capturing && !paused
+                    ? "Pause is available after capture starts."
+                    : paused
+                      ? "Resume capture"
+                      : "Pause capture"
+                }
               >
                 {paused ? "Resume" : "Pause"}
               </Button>
@@ -728,6 +855,11 @@ export function App() {
                   void handleStop();
                 }}
                 disabled={busy || snapshot.status === "idle"}
+                title={
+                  snapshot.status === "idle"
+                    ? "Stop is available after capture starts."
+                    : "Stop capture"
+                }
               >
                 Stop
               </Button>

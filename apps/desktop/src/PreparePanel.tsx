@@ -366,6 +366,11 @@ export function PreparePanel({
         Prepare a saved draft before the call. Preparation never starts audio
         capture. Materials are treated as untrusted reference data.
       </Text>
+      {disabled ? (
+        <Text className="panel-banner" role="status">
+          Stop capture to edit this draft.
+        </Text>
+      ) : null}
 
       <div className="ios-section">
         <div className="section-label">Session</div>
@@ -512,10 +517,15 @@ export function PreparePanel({
               <Text size="sm" mb="xs">
                 Drop a PDF, Word, Markdown, or text file here, or choose a file.
               </Text>
+              <label className="file-picker-label" htmlFor="prep-file-input">
+                Choose file
+              </label>
               <input
+                id="prep-file-input"
                 type="file"
                 accept={ATTACHMENT_ACCEPT}
                 disabled={disabled || busy}
+                aria-label="Choose a PDF, Word, Markdown, or text file"
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
@@ -524,7 +534,7 @@ export function PreparePanel({
               />
             </div>
             {error ? (
-              <Text size="sm" c="red" mt="xs">
+              <Text size="sm" c="red" mt="xs" role="alert">
                 {error}
               </Text>
             ) : null}
@@ -590,6 +600,7 @@ export function PreparePanel({
                       radius="xl"
                       variant="light"
                       disabled={disabled || busy}
+                      aria-label={`Use ${source.title} in this session`}
                       onClick={() => {
                         void run(async () => {
                           const draftId = await ensureDraft();
@@ -636,6 +647,15 @@ export function PreparePanel({
                   radius="xl"
                   variant="light"
                   disabled={disabled || busy || source.status === "processing"}
+                  aria-label={`${
+                    source.status === "failed"
+                      ? "Retry"
+                      : source.status === "ready"
+                        ? "Re-index"
+                        : source.status === "processing"
+                          ? "Indexing"
+                          : "Process and index"
+                  } ${source.title}`}
                   onClick={() => {
                     void run(async () => {
                       const draftId = prep.draftId ?? (await ensureDraft());
@@ -671,6 +691,7 @@ export function PreparePanel({
                   variant="subtle"
                   color="red"
                   disabled={disabled || busy}
+                  aria-label={`Remove ${source.title}`}
                   onClick={() => {
                     void run(async () => {
                       if (!prep.draftId) {
@@ -733,10 +754,16 @@ export function PreparePanel({
         </div>
       </div>
 
+      {!prep.draftId ? (
+        <Text className="action-hint" id="mark-ready-reason">
+          Mark ready becomes available after the draft is saved.
+        </Text>
+      ) : null}
       <Button
         fullWidth
         radius="xl"
         disabled={disabled || busy || !prep.draftId}
+        aria-describedby={!prep.draftId ? "mark-ready-reason" : undefined}
         onClick={() => {
           void run(async () => {
             if (!prep.draftId) {
@@ -752,12 +779,12 @@ export function PreparePanel({
         Mark ready
       </Button>
       {notice ? (
-        <Text size="sm" c="teal" mt="sm">
+        <Text size="sm" c="teal" mt="sm" role="status">
           {notice}
         </Text>
       ) : null}
       {error ? (
-        <Text size="sm" c="red" mt="sm">
+        <Text size="sm" c="red" mt="sm" role="alert">
           {error}
         </Text>
       ) : null}

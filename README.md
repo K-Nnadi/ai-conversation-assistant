@@ -18,7 +18,7 @@ bun run typecheck
 
 ## API and overlay
 
-Copy the variables from [`.env.example`](.env.example). The API needs `DATABASE_URL`. You can enter a Deepgram or OpenAI key in the overlay settings gear, or set `DEEPGRAM_API_KEY` / `OPENAI_API_KEY` in the environment. Without a paid key, the Windows API falls back to local Microsoft speech recognition.
+Copy the variables from [`.env.example`](.env.example). The API needs `DATABASE_URL`. You can enter a Deepgram or OpenAI key in overlay Settings, or set `DEEPGRAM_API_KEY` / `OPENAI_API_KEY` in the environment. Without a paid key, the Windows API falls back to local Microsoft speech recognition.
 
 ```bash
 bun run migrate
@@ -31,7 +31,7 @@ In a second terminal:
 bun run dev:desktop
 ```
 
-Close the overlay with the × button, or stop `dev:desktop` with Ctrl+C. The window has no native title bar, so the process stays running until the overlay exits. On Windows, a leftover `conversation-assistant-desktop.exe` locks the debug binary and the next `bun run dev:desktop` fails with `Access is denied. (os error 5)`. Close the overlay, or end that process, then start again.
+Close the overlay with the Close button, or stop `dev:desktop` with Ctrl+C. The window has no native title bar, so the process stays running until the overlay exits. On Windows, a leftover `conversation-assistant-desktop.exe` locks the debug binary and the next `bun run dev:desktop` fails with `Access is denied. (os error 5)`. Close the overlay, or end that process, then start again.
 
 To inspect overlay errors in the Windows debug build, click the overlay and press F12 or Ctrl+Shift+I, or right-click and choose Inspect. Microsoft Edge DevTools opens in a separate window. Look in the Console tab for `[overlay]` messages, including websocket JSON parse failures and session event schema failures. Those logs include `sessionId` value and type, sequence, and `payload.type`. They omit tokens and raw audio.
 
@@ -39,7 +39,7 @@ Realtime sockets authenticate with the first websocket message. The auth token i
 
 The overlay never captures on launch. Confirm permission, choose an output device, then press Start. Captured PCM is streamed to the API for transcription. Raw audio is retained only when **Keep a recording of this session** is enabled. Pause stops the uplink and freezes the transcript. Stop ends the session.
 
-Use the pencil button to open preparation. A session starts as a saved draft; preparation never starts audio capture. Set or leave blank the name, choose a mode, add a description, languages, PDF/Word/Markdown/text files, and reference URLs. Drop a PDF, `.docx`, Markdown, or text file onto the Attachments and URLs drop zone, or use Choose File. Uploaded files stay in your library after indexing, so a later session can reuse them without uploading again. Each source shows pending, processing, ready, or failed, with retry and remove. Indexing finishes as ready or failed; it does not stay on processing. Review the readiness checklist, then start capture from the live overlay. Use the list button to search saved sessions by name, transcript, or question; sort by date or duration; filter by mode and recording status; review transcripts, questions, answers, and source references; replay audio only when a recording exists; and rename, export, delete a recording, or delete the session.
+Use the Prepare button to open preparation. A session starts as a saved draft; preparation never starts audio capture. Set or leave blank the name, choose a mode, add a description, languages, PDF/Word/Markdown/text files, and reference URLs. Drop a PDF, `.docx`, Markdown, or text file onto the Attachments and URLs drop zone, or use Choose File. Uploaded files stay in your library after indexing, so a later session can reuse them without uploading again. Each source shows pending, processing, ready, or failed, with retry and remove. Indexing finishes as ready or failed; it does not stay on processing. Review the readiness checklist, then start capture from the live overlay. Use the History button to search saved sessions by name, transcript, or question; sort by date or duration; filter by mode and recording status; review transcripts, questions, answers, and source references; replay audio only when a recording exists; and rename, export, delete a recording, or delete the session.
 
 After a detected question, the overlay shows a suggested reply. Tap **Reply** to ask for a suggestion from the latest transcript if auto-detect misses it. Generated replies need an OpenAI key in overlay settings or `OPENAI_API_KEY`. Without that key, the overlay shows an error instead of inventing an answer. Indexed knowledge is used as untrusted reference material when it matches the question.
 

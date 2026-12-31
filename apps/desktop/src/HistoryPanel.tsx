@@ -26,6 +26,7 @@ export function HistoryPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   async function refresh() {
@@ -44,9 +45,14 @@ export function HistoryPanel() {
   }
 
   useEffect(() => {
-    void refresh().catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : String(loadError));
-    });
+    setLoading(true);
+    void refresh()
+      .catch((loadError: unknown) => {
+        setError(loadError instanceof Error ? loadError.message : String(loadError));
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [query, mode, sort, recording]);
 
   useEffect(() => {
@@ -149,20 +155,30 @@ export function HistoryPanel() {
       <div className="ios-section">
         <div className="section-label">Sessions</div>
         <div className="grouped">
-          {sessions.length === 0 ? (
+          {loading ? (
+            <div className="grouped-row">
+              <Text size="sm" c="dimmed" role="status">
+                Loading saved sessions…
+              </Text>
+            </div>
+          ) : sessions.length === 0 ? (
             <div className="grouped-row">
               <Text size="sm" c="dimmed">
-                {query.trim() || mode || recording
-                  ? "No sessions match these filters."
-                  : "No saved sessions yet."}
+                {error
+                  ? "Saved sessions could not be loaded."
+                  : query.trim() || mode || recording
+                    ? "No sessions match these filters."
+                    : "No saved sessions yet."}
               </Text>
             </div>
           ) : (
             sessions.map((session) => (
               <button
                 type="button"
-                className="history-row"
+                className={`history-row${selected?.id === session.id ? " is-selected" : ""}`}
                 key={session.id}
+                aria-current={selected?.id === session.id ? "true" : undefined}
+                aria-label={`Open ${session.name || "Untitled session"}`}
                 onClick={() => {
                   void openSession(session.id);
                 }}
@@ -237,6 +253,7 @@ export function HistoryPanel() {
                   key={line.segmentId}
                   className="history-row"
                   onClick={() => seekTo(line.startedAtMs)}
+                  aria-label={`Play recording from ${formatMs(line.startedAtMs)}: ${line.text}`}
                 >
                   <Text size="sm" className="transcript-bubble">
                     {formatMs(line.startedAtMs)} · {line.text}
@@ -348,7 +365,12 @@ export function HistoryPanel() {
                     Load recording
                   </Button>
                   {audioUrl ? (
-                    <audio ref={audioRef} controls src={audioUrl} />
+                    <audio
+                      ref={audioRef}
+                      controls
+                      src={audioUrl}
+                      aria-label="Session recording"
+                    />
                   ) : null}
                   <Button
                     mt="xs"
@@ -451,6 +473,15 @@ export function HistoryPanel() {
                   >
                     Confirm delete
                   </Button>
+                  <Button
+                    mt="xs"
+                    variant="subtle"
+                    radius="xl"
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Cancel
+                  </Button>
                 </>
               ) : (
                 <Button
@@ -468,12 +499,12 @@ export function HistoryPanel() {
       ) : null}
 
       {notice ? (
-        <Text size="sm" c="teal" mt="sm">
+        <Text size="sm" c="teal" mt="sm" role="status">
           {notice}
         </Text>
       ) : null}
       {error ? (
-        <Text size="sm" c="red" mt="sm">
+        <Text size="sm" c="red" mt="sm" role="alert">
           {error}
         </Text>
       ) : null}

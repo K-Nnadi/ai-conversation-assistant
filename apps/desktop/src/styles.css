@@ -34,38 +34,112 @@ body {
   user-select: none;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid #64d2ff;
+  outline-offset: 2px;
+}
+
+.overlay-header {
+  gap: 8px;
+}
+
+.overlay-header-title {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.header-actions {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
 .nav-title {
   letter-spacing: -0.03em;
   font-weight: 650;
 }
 
 .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
+  padding: 6px 10px;
+  font-size: 12px;
   font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: rgba(142, 142, 147, 0.28);
+  color: inherit;
+}
+
+.status-mark {
+  font-size: 10px;
+  line-height: 1;
+}
+
+.status-capturing {
+  background: rgba(48, 209, 88, 0.22);
+}
+
+.status-paused {
+  background: rgba(255, 214, 10, 0.22);
+}
+
+.status-error {
+  background: rgba(255, 69, 58, 0.22);
 }
 
 .gear-button {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 4px 5px 5px;
+  border-radius: 12px;
   border: 0;
   background: rgba(120, 120, 128, 0.18);
   color: inherit;
-  font-size: 18px;
   cursor: pointer;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
 }
 
-.gear-button:disabled {
-  opacity: 0.45;
+.gear-glyph {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.gear-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+}
+
+.gear-button.is-active {
+  background: rgba(10, 132, 255, 0.28);
+}
+
+.gear-button:disabled,
+.gear-button[aria-disabled="true"] {
+  opacity: 0.55;
   cursor: default;
 }
 
-.close-button {
-  font-size: 22px;
+.close-button .gear-glyph {
+  font-size: 20px;
   line-height: 1;
 }
 
@@ -97,7 +171,18 @@ body {
   font-weight: 650;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  opacity: 0.55;
+  opacity: 0.82;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+
+.meter-value {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.88;
 }
 
 .grouped {
@@ -138,7 +223,8 @@ body {
 .reply-button {
   border: 0;
   border-radius: 999px;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 6px 12px;
   background: rgba(10, 132, 255, 0.18);
   color: inherit;
   font-size: 12px;
@@ -149,7 +235,7 @@ body {
 }
 
 .reply-button:disabled {
-  opacity: 0.45;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -169,6 +255,13 @@ body {
 .action-dock {
   padding: 10px 14px 14px;
   border-top: 1px solid rgba(127, 127, 127, 0.16);
+}
+
+.action-hint {
+  margin: 0 4px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.88;
 }
 
 .transcript-bubble {
@@ -202,12 +295,13 @@ body {
   margin: 8px 8px 0;
   font-size: 12px;
   line-height: 1.35;
-  opacity: 0.62;
+  opacity: 0.86;
 }
 
 .history-row {
   display: block;
   width: 100%;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -216,13 +310,46 @@ body {
   cursor: pointer;
 }
 
+.history-row.is-selected {
+  background: rgba(10, 132, 255, 0.16);
+}
+
+.panel-banner {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 214, 10, 0.16);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .history-row + .history-row {
   border-top: 1px solid rgba(127, 127, 127, 0.18);
 }
 
 .grouped input[type="file"] {
   width: 100%;
+  min-height: 36px;
   color: inherit;
+}
+
+.grouped input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: rgba(10, 132, 255, 0.22);
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.file-picker-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .drop-zone {

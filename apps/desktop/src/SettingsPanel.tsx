@@ -156,7 +156,16 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           Active transcription: {settings.activeProvider}. Replies use{" "}
           {settings.openai.set ? "the saved or environment OpenAI key" : "no OpenAI key yet"}.
         </Text>
-      ) : null}
+      ) : !error ? (
+        <Text className="footnote" mb="sm" role="status">
+          Loading settings…
+        </Text>
+      ) : (
+        <Text className="footnote" mb="sm" role="alert">
+          Settings could not be loaded. You can still choose a provider and try
+          Save.
+        </Text>
+      )}
 
       <Stack gap="xs">
         <Button radius="xl" onClick={() => void save()} loading={busy}>
@@ -169,18 +178,23 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             radius="xl"
             onClick={() => void clear(provider === "openai" ? "openai" : "deepgram")}
             disabled={busy || !currentKey?.set || currentKey.source !== "saved"}
+            title={
+              !currentKey?.set || currentKey.source !== "saved"
+                ? "No saved key is available to clear."
+                : "Clear the saved key"
+            }
           >
             Clear saved key
           </Button>
         ) : null}
       </Stack>
       {notice ? (
-        <Text size="sm" c="teal" mt="sm">
+        <Text size="sm" c="teal" mt="sm" role="status">
           {notice}
         </Text>
       ) : null}
       {error ? (
-        <Text size="sm" c="red" mt="sm">
+        <Text size="sm" c="red" mt="sm" role="alert">
           {error}
         </Text>
       ) : null}
