@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { logDesktopError } from "./session-log";
 
 export type CaptureStatus = "idle" | "capturing" | "paused" | "error";
 
@@ -69,7 +70,8 @@ export function onCaptureUpdate(
 export async function closeOverlay(): Promise<void> {
   try {
     await stopCapture();
-  } catch {
+  } catch (error) {
+    logDesktopError("stop capture on close failed", { error });
     // Idle or already stopped; still close the window.
   }
   await getCurrentWindow().close();

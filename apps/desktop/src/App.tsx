@@ -34,6 +34,7 @@ import { HistoryPanel } from "./HistoryPanel";
 import { PreparePanel } from "./PreparePanel";
 import { loadPrepState, savePrepState, type PrepState } from "./prep-state";
 import { SessionClient } from "./session-client";
+import { logDesktopError } from "./session-log";
 import { SettingsPanel } from "./SettingsPanel";
 import {
   applySessionEvent,
@@ -121,6 +122,7 @@ export function App() {
         unlisten = await onCaptureUpdate(setSnapshot);
         await refreshEntitlement();
       } catch (error) {
+        logDesktopError("overlay startup failed", { error });
         setSnapshot({
           ...idleSnapshot,
           status: "error",
@@ -151,9 +153,13 @@ export function App() {
     stopPump();
     pumpRef.current = window.setInterval(() => {
       void (async () => {
-        const frames = await drainPcmFrames();
-        for (const frame of frames) {
-          clientRef.current?.sendPcm(frame.pcmBase64);
+        try {
+          const frames = await drainPcmFrames();
+          for (const frame of frames) {
+            clientRef.current?.sendPcm(frame.pcmBase64);
+          }
+        } catch (error) {
+          logDesktopError("PCM drain failed", { error });
         }
       })();
     }, 80);
@@ -165,6 +171,7 @@ export function App() {
     try {
       await action();
     } catch (error) {
+      logDesktopError("session action failed", { error });
       setSessionError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
@@ -202,7 +209,11 @@ export function App() {
         draft = prep.draftId
           ? await updateDraft(prep.draftId, draftBody)
           : await createDraft(draftBody);
-      } catch {
+      } catch (error) {
+        logDesktopError("draft update failed; creating a new draft", {
+          draftId: prep.draftId,
+          error,
+        });
         draft = await createDraft(draftBody);
       }
       for (const sourceId of prep.selectedSourceIds) {
@@ -267,7 +278,8 @@ export function App() {
     stopPump();
     try {
       await clientRef.current?.end(saveHistory);
-    } catch {
+    } catch (error) {
+      logDesktopError("session end on close failed", { error });
       // Session may already be offline.
     }
     clientRef.current = null;

@@ -1,9 +1,14 @@
 import {
   AUDIO_UPLINK_QUEUE_LIMIT,
-  sessionEventEnvelopeSchema,
   type SessionEventEnvelope,
 } from "@conversation-assistant/realtime-protocol";
 import type { SessionConfig } from "@conversation-assistant/shared";
+import {
+  inspectIncomingSessionMessage,
+  logDesktopError,
+  logDesktopWarning,
+  logIncomingSessionFailure,
+} from "./session-log";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:3001";
 
@@ -128,7 +133,11 @@ export class SessionClient {
           method: "POST",
           body: JSON.stringify({ retainHistory }),
         });
-      } catch {
+      } catch (error) {
+        logDesktopError("session end request failed", {
+          sessionId: this.sessionId,
+          error,
+        });
         // Capture still needs to stop even if the API is already gone.
       }
     }
@@ -174,17 +183,25 @@ export class SessionClient {
       this.flush();
     });
     socket.addEventListener("message", (event) => {
-      try {
-        const parsed = sessionEventEnvelopeSchema.parse(JSON.parse(String(event.data)));
-        this.onEvent(parsed);
-        if (parsed.sequence > 0) {
-          this.acknowledge(parsed.sequence);
-        }
-      } catch {
+      const inspection = inspectIncomingSessionMessage(String(event.data));
+      if (!inspection.ok) {
+        logIncomingSessionFailure(inspection);
         this.onStatus("invalid-event");
+        return;
+      }
+      this.onEvent(inspection.event);
+      if (inspection.event.sequence > 0) {
+        this.acknowledge(inspection.event.sequence);
       }
     });
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
+      logDesktopWarning("websocket closed", {
+        sessionId: this.sessionId,
+        code: event.code,
+        reason: event.reason,
+        wasClean: event.wasClean,
+        reconnecting: !this.closed,
+      });
       if (this.closed) {
         this.onStatus("closed");
         return;
@@ -193,6 +210,10 @@ export class SessionClient {
       this.reconnectTimer = window.setTimeout(() => this.connect(), 750);
     });
     socket.addEventListener("error", () => {
+      logDesktopError("websocket error", {
+        sessionId: this.sessionId,
+        readyState: socket.readyState,
+      });
       this.onStatus("socket-error");
     });
   }
