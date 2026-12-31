@@ -110,7 +110,9 @@ export class SessionClient {
       method: "POST",
       body: JSON.stringify({}),
     });
-    this.connect();
+    if (this.socket?.readyState !== WebSocket.OPEN) {
+      this.connect();
+    }
   }
 
   async reply(): Promise<void> {
@@ -169,7 +171,13 @@ export class SessionClient {
     if (!this.token || !this.sessionId || this.closed) {
       return;
     }
-    this.socket?.close();
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const previous = this.socket;
+    this.socket = null;
+    previous?.close();
     const url = new URL("/v1/realtime", API_URL.replace("http", "ws"));
     url.searchParams.set("sessionId", String(this.sessionId));
     url.searchParams.set(
@@ -181,6 +189,9 @@ export class SessionClient {
     this.onStatus("connecting");
     logDesktopInfo("websocket connecting", { url: displayNetworkUrl(url.toString()) });
     socket.addEventListener("open", () => {
+      if (this.socket !== socket) {
+        return;
+      }
       if (!this.token) {
         socket.close();
         return;
@@ -190,6 +201,9 @@ export class SessionClient {
       this.flush();
     });
     socket.addEventListener("message", (event) => {
+      if (this.socket !== socket) {
+        return;
+      }
       const inspection = inspectIncomingSessionMessage(String(event.data));
       if (!inspection.ok) {
         logIncomingSessionFailure(inspection);
@@ -202,6 +216,9 @@ export class SessionClient {
       }
     });
     socket.addEventListener("close", (event) => {
+      if (this.socket !== socket) {
+        return;
+      }
       logDesktopWarning("websocket closed", {
         sessionId: this.sessionId,
         code: event.code,
@@ -221,6 +238,9 @@ export class SessionClient {
       this.reconnectTimer = window.setTimeout(() => this.connect(), 750);
     });
     socket.addEventListener("error", () => {
+      if (this.socket !== socket) {
+        return;
+      }
       logDesktopError("websocket error", {
         sessionId: this.sessionId,
         readyState: socket.readyState,
