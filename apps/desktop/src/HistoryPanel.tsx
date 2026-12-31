@@ -108,13 +108,14 @@ export function HistoryPanel() {
   }
 
   return (
-    <div className="ios-scroll history-panel">
+    <div className="history-panel">
+      <div className="ios-scroll">
       <Text className="footnote" mb="sm">
         Review saved sessions. A transcript-only session has no audio recording.
       </Text>
       <div className="ios-section">
-        <div className="grouped">
-          <div className="grouped-row">
+        <div className="grouped history-filters">
+          <div className="grouped-row history-filter-search">
             <TextInput
               label="Search"
               variant="unstyled"
@@ -189,56 +190,67 @@ export function HistoryPanel() {
               </Text>
             </div>
           ) : (
-            <>
-              {paged.items.map((session) => {
-                const when = formatSessionWhen(session.endedAt, session.startedAt);
-                return (
-                  <button
-                    type="button"
-                    className={`history-row${selected?.id === session.id ? " is-selected" : ""}`}
-                    key={session.id}
-                    aria-haspopup="dialog"
-                    aria-current={selected?.id === session.id ? "true" : undefined}
-                    onClick={() => {
-                      void openSession(session.id);
-                    }}
-                  >
-                    <Text size="sm">{session.name || "Untitled session"}</Text>
-                    <Text size="xs" c="dimmed">
-                      {modeLabel(session.mode)}
-                      {when ? ` · ${when}` : ""}
-                      {session.hasRecording ? " · recording" : " · transcript only"}
-                    </Text>
-                  </button>
-                );
-              })}
-              {paged.pageCount > 1 ? (
-                <div className="history-pager">
-                  <Button
-                    variant="light"
-                    radius="xl"
-                    disabled={paged.page === 0}
-                    onClick={() => setPage(paged.page - 1)}
-                  >
-                    Previous
-                  </Button>
+            paged.items.map((session) => {
+              const when = formatSessionWhen(session.endedAt, session.startedAt);
+              return (
+                <button
+                  type="button"
+                  className={`history-row${selected?.id === session.id ? " is-selected" : ""}`}
+                  key={session.id}
+                  aria-haspopup="dialog"
+                  aria-current={selected?.id === session.id ? "true" : undefined}
+                  onClick={() => {
+                    void openSession(session.id);
+                  }}
+                >
+                  <Text size="sm">{session.name || "Untitled session"}</Text>
                   <Text size="xs" c="dimmed">
-                    {paged.start}–{paged.end} of {sessions.length}
+                    {modeLabel(session.mode)}
+                    {when ? ` · ${when}` : ""}
+                    {session.hasRecording ? " · recording" : " · transcript only"}
                   </Text>
-                  <Button
-                    variant="light"
-                    radius="xl"
-                    disabled={paged.page >= paged.pageCount - 1}
-                    onClick={() => setPage(paged.page + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
-              ) : null}
-            </>
+                </button>
+              );
+            })
           )}
         </div>
       </div>
+
+      {!selected && notice ? (
+        <Text size="sm" c="teal" mt="sm" role="status">
+          {notice}
+        </Text>
+      ) : null}
+      {!selected && error ? (
+        <Text size="sm" c="red" mt="sm" role="alert">
+          {error}
+        </Text>
+      ) : null}
+      </div>
+
+      {!loading && paged.pageCount > 1 ? (
+        <div className="history-pager">
+          <Button
+            variant="light"
+            radius="xl"
+            disabled={paged.page === 0}
+            onClick={() => setPage(paged.page - 1)}
+          >
+            Previous
+          </Button>
+          <Text size="xs" c="dimmed">
+            {paged.start}–{paged.end} of {sessions.length}
+          </Text>
+          <Button
+            variant="light"
+            radius="xl"
+            disabled={paged.page >= paged.pageCount - 1}
+            onClick={() => setPage(paged.page + 1)}
+          >
+            Next
+          </Button>
+        </div>
+      ) : null}
 
       <Modal
         opened={selected !== null}
@@ -569,17 +581,6 @@ export function HistoryPanel() {
           </div>
         ) : null}
       </Modal>
-
-      {!selected && notice ? (
-        <Text size="sm" c="teal" mt="sm" role="status">
-          {notice}
-        </Text>
-      ) : null}
-      {!selected && error ? (
-        <Text size="sm" c="red" mt="sm" role="alert">
-          {error}
-        </Text>
-      ) : null}
     </div>
   );
 }
