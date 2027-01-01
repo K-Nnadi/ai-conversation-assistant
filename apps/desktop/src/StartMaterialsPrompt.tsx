@@ -46,6 +46,7 @@ export function StartMaterialsPrompt({
   const [defaultIds, setDefaultIds] = useState<number[]>(prep.defaultSourceIds);
   const [draftId, setDraftId] = useState<number | null>(prep.draftId);
   const [mode, setMode] = useState<SessionMode>(prep.mode);
+  const [name, setName] = useState(prep.name);
   const [interviewRole, setInterviewRole] = useState(prep.interviewRole);
   const [interviewRoleFamily, setInterviewRoleFamily] = useState(
     prep.interviewRoleFamily,
@@ -63,6 +64,7 @@ export function StartMaterialsPrompt({
     setNotice(null);
     setUrl("");
     setMode(prep.mode);
+    setName(prep.name);
     setInterviewRole(prep.interviewRole);
     setInterviewRoleFamily(
       prep.interviewRoleFamily.trim() ||
@@ -117,7 +119,7 @@ export function StartMaterialsPrompt({
       interviewRole: resolvedInterviewRole(),
       interviewRoleFamily: resolvedInterviewRoleFamily(),
       history: prep.saveHistory ? "save" : "discard",
-      name: prep.name,
+      name: name.trim(),
       description: prep.description,
       sourceLanguage: prep.sourceLanguage,
       readingLanguage: prep.readingLanguage,
@@ -135,6 +137,7 @@ export function StartMaterialsPrompt({
         onPrepChange({
           ...prep,
           draftId: updated.id,
+          name: name.trim(),
           mode,
           interviewRole: resolvedInterviewRole(),
           interviewRoleFamily: resolvedInterviewRoleFamily(),
@@ -240,6 +243,7 @@ export function StartMaterialsPrompt({
       }
       onPrepChange({
         ...prep,
+        name: name.trim(),
         mode,
         interviewRole: resolvedInterviewRole(),
         interviewRoleFamily: resolvedInterviewRoleFamily(),
@@ -271,12 +275,23 @@ export function StartMaterialsPrompt({
       }}
     >
       <Text size="sm" mb="sm">
-        Choose the session type, then add any material that can help. For an
-        interview, pick the field and role so replies can match that job. You
-        can add your own field or role.
+        Name the session, choose the session type, then add any material that
+        can help. For an interview, pick the field and role so replies can
+        match that job. You can add your own field or role.
       </Text>
 
       <div className="grouped" style={{ marginBottom: 12 }}>
+        <div className="grouped-row">
+          <TextInput
+            label="Session name"
+            variant="unstyled"
+            placeholder="Leave blank to generate a title"
+            value={name}
+            maxLength={120}
+            disabled={disabled}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+        </div>
         <div className="grouped-row">
           <Select
             label="Session type"
