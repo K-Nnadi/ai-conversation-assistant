@@ -4,6 +4,7 @@ import {
   parseAnswerStyle,
   proseFromAnswer,
   talkingPointsFromAnswer,
+  uniqueAnswerSources,
   type AnswerStyle,
 } from "@conversation-assistant/shared";
 import { useEffect, useRef, useState } from "react";
@@ -236,7 +237,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
             ) : null}
             {live.answer.sources.length > 0 ? (
               <Text style={styles.muted}>
-                Sources: {live.answer.sources.map((source) => source.title).join(", ")}
+                Sources: {uniqueAnswerSources(live.answer.sources).map((source) => source.title).join(", ")}
               </Text>
             ) : null}
             {live.answer.knowledgeMissing ? (

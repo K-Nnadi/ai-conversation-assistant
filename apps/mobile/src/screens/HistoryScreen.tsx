@@ -3,6 +3,7 @@ import {
   formatSessionWhen,
   historyPage,
   pairHistoryTurns,
+  uniqueAnswerSources,
   type SessionMode,
 } from "@conversation-assistant/shared";
 import { useEffect, useState } from "react";
@@ -233,7 +234,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
                         <Text style={[styles.chatBubble, styles.chatOutgoingBubble]}>
                           {answer.text}
                         </Text>
-                        {answer.sources.map((source) => (
+                        {uniqueAnswerSources(answer.sources).map((source) => (
                           <Text
                             key={`${answer.answerId}-${source.sourceId}`}
                             style={styles.muted}

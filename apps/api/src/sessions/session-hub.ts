@@ -25,6 +25,7 @@ import {
   sessionStatusSchema,
   TRANSCRIPT_SAMPLE_RATE,
   transitionSession,
+  uniqueAnswerSources,
   type SessionConfig,
   type SessionLifecycle,
   type SessionStatus,
@@ -798,7 +799,7 @@ export class SessionHub {
         answerId,
         questionId,
         text: result.text,
-        sources: knowledgeHits,
+        sources: uniqueAnswerSources(knowledgeHits),
         knowledgeMissing,
         answerStyle,
       });

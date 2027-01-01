@@ -53,8 +53,9 @@ export function buildSystemPrompt(options: AnswerGenerateOptions): string {
       "Write first-person talking points the candidate can glance at and say out loud.",
       "Make them specific: name relevant employers, duties, projects, outcomes, and years from the reference material.",
       "Tailor the emphasis to the target role and field.",
-      "Use 4 to 6 points. Put each point on its own line, starting with '- '.",
-      "Each point should be two or three sentences the candidate can say, with a concrete example from the reference material when one is available.",
+      "Write points, not paragraphs. Put each point on its own line, starting with '- '.",
+      "Each point should be one short sentence with one idea.",
+      "If the answer needs more detail, add more points. Do not combine several ideas into one paragraph.",
       "Together the points should take about 30 seconds to 2 minutes to say.",
     ].join(" ");
   }
@@ -70,9 +71,10 @@ export function buildSystemPrompt(options: AnswerGenerateOptions): string {
   }
   return [
     SYSTEM_PROMPT,
-    "Give detailed talking points the user can glance at and say.",
-    "Use 4 to 6 points. Put each point on its own line, starting with '- '.",
-    "Each point should be two or three concrete sentences, grounded in the reference material when it is available.",
+    "Give talking points the user can glance at and say.",
+    "Write points, not paragraphs. Put each point on its own line, starting with '- '.",
+    "Each point should be one short sentence with one idea, grounded in the reference material when it is available.",
+    "If the answer needs more detail, add more points. Do not combine several ideas into one paragraph.",
     "Together the points should take about 30 seconds to 2 minutes to say.",
   ].join(" ");
 }

@@ -15,6 +15,7 @@ import {
   clampMeter,
   proseFromAnswer,
   talkingPointsFromAnswer,
+  uniqueAnswerSources,
   type AnswerStyle,
 } from "@conversation-assistant/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -724,7 +725,7 @@ export function App() {
                     transcript.answer.sources.length > 0 ? (
                       <div className="source-row" aria-label="Sources">
                         <span className="source-label">Sources</span>
-                        {transcript.answer.sources.map((source) => (
+                        {uniqueAnswerSources(transcript.answer.sources).map((source) => (
                           <span key={source.sourceId} className="source-chip">
                             {source.title}
                           </span>

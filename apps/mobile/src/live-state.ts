@@ -1,6 +1,7 @@
 import type { SessionEventEnvelope } from "@conversation-assistant/realtime-protocol";
 import {
   parseAnswerStyle,
+  uniqueAnswerSources,
   type AnswerStyle,
 } from "@conversation-assistant/shared";
 
@@ -221,7 +222,7 @@ export function applySessionEvent(
           draft: event.payload.text,
           text: event.payload.text,
           streaming: false,
-          sources: event.payload.sources ?? [],
+          sources: uniqueAnswerSources(event.payload.sources ?? []),
           knowledgeMissing: event.payload.knowledgeMissing === true,
           answerStyle: parseAnswerStyle(
             event.payload.answerStyle ?? next.answer.answerStyle,

@@ -41,6 +41,7 @@ export {
   type HistoryTurnQuestion,
 } from "./history-turns";
 export { proseFromAnswer, talkingPointsFromAnswer } from "./talking-points";
+export { uniqueAnswerSources } from "./answer-sources";
 export {
   ANSWER_STYLE_LABELS,
   DEFAULT_ANSWER_STYLE,

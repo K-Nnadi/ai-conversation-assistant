@@ -20,6 +20,19 @@ describe("talking points", () => {
     ).toEqual(["Start with the tradeoff.", "Then name the timeout."]);
   });
 
+  test("breaks paragraph bullets into separate points", () => {
+    expect(
+      talkingPointsFromAnswer(
+        "- I worked at Script Assist for nearly five years. I led the production data migration.\n- I studied mechanical engineering at Warwick. I then completed an aerospace MSc at Brunel.",
+      ),
+    ).toEqual([
+      "I worked at Script Assist for nearly five years.",
+      "I led the production data migration.",
+      "I studied mechanical engineering at Warwick.",
+      "I then completed an aerospace MSc at Brunel.",
+    ]);
+  });
+
   test("keeps one unfinished point while an answer is still streaming", () => {
     expect(talkingPointsFromAnswer("- Use an idempotency")).toEqual([
       "Use an idempotency",

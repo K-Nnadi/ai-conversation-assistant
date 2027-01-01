@@ -11,18 +11,17 @@ export function talkingPointsFromAnswer(text: string): string[] {
     .filter(Boolean);
   const bullets = lines.filter((line) => BULLET.test(line));
   if (bullets.length >= 2 || (bullets.length === lines.length && bullets.length > 0)) {
-    return bullets
-      .map((line) => line.replace(BULLET, "").trim())
-      .filter(Boolean);
+    return bullets.flatMap((line) => splitIntoPoints(line.replace(BULLET, "").trim()));
   }
-  const sentences = trimmed
+  const points = splitIntoPoints(trimmed);
+  return points.length > 0 ? points : [trimmed];
+}
+
+function splitIntoPoints(text: string): string[] {
+  return text
     .split(/(?<=[.!?])\s+/)
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
-  if (sentences.length >= 2 && sentences.length <= 6) {
-    return sentences;
-  }
-  return [trimmed];
 }
 
 export function proseFromAnswer(text: string): string {

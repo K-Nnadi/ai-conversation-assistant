@@ -33,9 +33,11 @@ describe("answer prompts", () => {
       onDelta: () => undefined,
     });
     expect(prompt).toContain("Backend engineer");
-    expect(prompt).toContain("4 to 6 points");
+    expect(prompt).toContain("Write points, not paragraphs");
+    expect(prompt).toContain("add more points");
     expect(prompt).toContain("first-person talking points");
     expect(prompt).toContain("30 seconds to 2 minutes");
+    expect(prompt).not.toContain("two or three sentences");
   });
 
   test("asks talking-point replies to stay as glanceable bullets", () => {
@@ -46,10 +48,12 @@ describe("answer prompts", () => {
       answerStyle: "talking_points",
       onDelta: () => undefined,
     });
-    expect(prompt).toContain("4 to 6 points");
+    expect(prompt).toContain("Write points, not paragraphs");
     expect(prompt).toContain("starting with '- '");
+    expect(prompt).toContain("add more points");
     expect(prompt).toContain("30 seconds to 2 minutes");
     expect(prompt).not.toContain("Do not use a bullet list");
+    expect(prompt).not.toContain("two or three");
   });
 
   test("asks full-response replies to be spoken prose", () => {
@@ -64,7 +68,7 @@ describe("answer prompts", () => {
     expect(prompt).toContain("Do not use a bullet list");
     expect(prompt).toContain("30 seconds to 2 minutes");
     expect(prompt).toContain("past experience and education");
-    expect(prompt).not.toContain("4 to 6 points");
+    expect(prompt).not.toContain("Write points, not paragraphs");
   });
 
   test("asks interview full responses to stay first-person prose", () => {
@@ -79,8 +83,9 @@ describe("answer prompts", () => {
     expect(prompt).toContain("Backend engineer");
     expect(prompt).toContain("first-person spoken answer");
     expect(prompt).toContain("Do not use a bullet list");
+    expect(prompt).toContain("three to five short paragraphs");
     expect(prompt).toContain("30 seconds to 2 minutes");
-    expect(prompt).not.toContain("4 to 6 points");
+    expect(prompt).not.toContain("Write points, not paragraphs");
   });
 
   test("adapts interview answers to a non-software role", () => {

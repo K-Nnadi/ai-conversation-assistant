@@ -4,6 +4,7 @@ import {
   formatSessionWhen,
   historyPage,
   pairHistoryTurns,
+  uniqueAnswerSources,
   type SessionMode,
 } from "@conversation-assistant/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -367,7 +368,7 @@ export function HistoryPanel() {
                             {answer.text}
                           </Text>
                           {answer.sources.length > 0 ? (
-                            answer.sources.map((source) => (
+                            uniqueAnswerSources(answer.sources).map((source) => (
                               <Text
                                 key={`${answer.answerId}-${source.sourceId}`}
                                 size="xs"

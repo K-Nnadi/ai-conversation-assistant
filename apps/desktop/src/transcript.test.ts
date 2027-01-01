@@ -156,4 +156,45 @@ describe("transcript UI state", () => {
     );
     expect(completed.answer.answerStyle).toBe("full_response");
   });
+
+  test("shows each answer source once", () => {
+    const completed = applySessionEvent(
+      emptyTranscriptState,
+      event(1, {
+        type: "answer.completed",
+        answerId: "a_1",
+        text: "- Script Assist.\n- Brunel.",
+        sources: [
+          {
+            sourceId: 1,
+            title: "kenneth-nnadi-career-knowledge-base.md",
+            url: null,
+            excerpt: "one",
+          },
+          {
+            sourceId: 1,
+            title: "kenneth-nnadi-career-knowledge-base.md",
+            url: null,
+            excerpt: "two",
+          },
+          {
+            sourceId: 2,
+            title: "Kenneth_Nnadi_Finance_CV.pdf",
+            url: null,
+            excerpt: "three",
+          },
+          {
+            sourceId: 2,
+            title: "Kenneth_Nnadi_Finance_CV.pdf",
+            url: null,
+            excerpt: "four",
+          },
+        ],
+      }),
+    );
+    expect(completed.answer.sources.map((source) => source.title)).toEqual([
+      "kenneth-nnadi-career-knowledge-base.md",
+      "Kenneth_Nnadi_Finance_CV.pdf",
+    ]);
+  });
 });
