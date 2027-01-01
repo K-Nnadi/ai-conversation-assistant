@@ -51,6 +51,7 @@ import {
   emptyTranscriptState,
   resetTranscriptState,
   showAnswerStyle,
+  transcriptAnswerForQuestion,
   type TranscriptViewState,
 } from "./transcript";
 
@@ -753,7 +754,9 @@ export function App() {
               ) : (
                 <section className="live-card" aria-label="Transcript">
                   <ScrollArea className="transcript-scroll" type="auto">
-                    {transcript.lines.length === 0 && !transcript.partial ? (
+                    {transcript.lines.length === 0 &&
+                    !transcript.partial &&
+                    transcript.questions.length === 0 ? (
                       <Text size="sm" c="dimmed">
                         {capturing ? "Listening…" : "Transcript appears here."}
                       </Text>
@@ -767,6 +770,44 @@ export function App() {
                       <Text size="sm" className="transcript-bubble partial">
                         {transcript.partial.text}
                       </Text>
+                    ) : null}
+                    {transcript.questions.length > 0 ? (
+                      <div className="transcript-conversation" aria-label="Questions and answers">
+                        {transcript.questions.map((question) => {
+                          const answer = transcriptAnswerForQuestion(
+                            question.questionId,
+                            transcript.answers,
+                            transcript.question?.questionId ?? null,
+                            transcript.answer.answerStyle,
+                          );
+                          return (
+                            <div key={question.questionId} className="history-chat">
+                              <div className="history-chat-row incoming">
+                                <Text size="sm" className="history-chat-bubble incoming">
+                                  {question.text}
+                                </Text>
+                              </div>
+                              {answer ? (
+                                <div className="history-chat-row outgoing">
+                                  <div className="history-chat-bubble outgoing">
+                                    <AnswerBody
+                                      text={answer.text}
+                                      style={answer.answerStyle}
+                                      streaming={answer.streaming}
+                                      empty=""
+                                      error={false}
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
+                                <Text size="xs" c="dimmed" className="history-chat-note">
+                                  No answer yet.
+                                </Text>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : null}
                   </ScrollArea>
                 </section>

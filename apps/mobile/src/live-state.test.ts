@@ -119,6 +119,41 @@ describe("companion live state", () => {
     expect(completedAgain.lastSequence).toBe(3);
   });
 
+  test("keeps spoken lines and pairs a question with its answer", () => {
+    const state = applySessionEvents(emptyLiveState, [
+      envelope(1, {
+        type: "transcript.final",
+        segmentId: "seg_1",
+        text: "How do you handle retries?",
+        startedAtMs: 0,
+        endedAtMs: 400,
+      }),
+      envelope(2, {
+        type: "question.detected",
+        questionId: "q1",
+        text: "How do you handle retries?",
+        confidence: 0.9,
+        manual: false,
+      }),
+      envelope(3, {
+        type: "answer.started",
+        answerId: "a1",
+        questionId: "q1",
+        answerStyle: "talking_points",
+      }),
+      envelope(4, {
+        type: "answer.completed",
+        answerId: "a1",
+        questionId: "q1",
+        text: "- Retry with backoff.",
+        answerStyle: "talking_points",
+      }),
+    ]);
+    expect(state.lines).toHaveLength(1);
+    expect(state.questions[0]?.text).toBe("How do you handle retries?");
+    expect(state.answers[0]?.text).toBe("- Retry with backoff.");
+  });
+
   test("keeps a full-response answer in the style the desktop generated", () => {
     const state = applySessionEvents(emptyLiveState, [
       envelope(1, {

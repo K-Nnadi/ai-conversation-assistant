@@ -25,6 +25,7 @@ import {
   applySessionEvent,
   desktopCaptureLabel,
   emptyLiveState,
+  transcriptAnswerForQuestion,
   showAnswerStyle,
   type LiveViewState,
 } from "../live-state";
@@ -255,7 +256,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
       ) : (
         <View style={styles.card}>
           <Text style={styles.label}>Transcript</Text>
-          {live.lines.length === 0 && !live.partial ? (
+          {live.lines.length === 0 && !live.partial && live.questions.length === 0 ? (
             <Text style={styles.muted}>Waiting for desktop transcript events.</Text>
           ) : (
             <>
@@ -267,6 +268,32 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
               {live.partial ? (
                 <Text style={styles.muted}>{live.partial.text}</Text>
               ) : null}
+              {live.questions.map((question) => {
+                const answer = transcriptAnswerForQuestion(
+                  question.questionId,
+                  live.answers,
+                  live.question?.questionId ?? null,
+                  live.answer.answerStyle,
+                );
+                return (
+                  <View key={question.questionId} style={{ marginTop: 12 }}>
+                    <Text style={styles.body}>{question.text}</Text>
+                    {answer ? (
+                      answer.answerStyle === "full_response" ? (
+                        <Text style={styles.body}>{proseFromAnswer(answer.text)}</Text>
+                      ) : (
+                        talkingPointsFromAnswer(answer.text).map((point, index) => (
+                          <Text key={`${question.questionId}-${index}`} style={styles.body}>
+                            • {point}
+                          </Text>
+                        ))
+                      )
+                    ) : (
+                      <Text style={styles.muted}>No answer yet.</Text>
+                    )}
+                  </View>
+                );
+              })}
             </>
           )}
         </View>

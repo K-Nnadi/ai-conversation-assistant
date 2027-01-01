@@ -217,8 +217,17 @@ body {
 
 .transcript-scroll {
   min-height: 72px;
-  max-height: 120px;
+  max-height: 280px;
   padding: 10px 12px;
+}
+
+.transcript-conversation {
+  margin-top: 12px;
+}
+
+.transcript-conversation .history-chat-bubble.outgoing .talking-points,
+.transcript-conversation .history-chat-bubble.outgoing .full-response {
+  margin: 0;
 }
 
 .reply-button {

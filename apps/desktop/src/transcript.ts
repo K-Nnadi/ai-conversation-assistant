@@ -36,6 +36,14 @@ export interface AnswerViewState {
   versions: Partial<Record<AnswerStyle, CachedAnswerVersion>>;
 }
 
+export interface LiveTranscriptAnswer {
+  answerId: string;
+  questionId: string | null;
+  text: string;
+  answerStyle: AnswerStyle;
+  streaming: boolean;
+}
+
 export interface TranscriptViewState {
   lines: TranscriptLine[];
   partial: TranscriptLine | null;
@@ -45,6 +53,8 @@ export interface TranscriptViewState {
   answerTokens: number;
   question: DetectedQuestion | null;
   answer: AnswerViewState;
+  questions: DetectedQuestion[];
+  answers: LiveTranscriptAnswer[];
 }
 
 export const emptyAnswerState: AnswerViewState = {
@@ -68,6 +78,8 @@ export const emptyTranscriptState: TranscriptViewState = {
   answerTokens: 0,
   question: null,
   answer: emptyAnswerState,
+  questions: [],
+  answers: [],
 };
 
 export function applySessionEvent(
@@ -108,23 +120,47 @@ export function applySessionEvent(
         partial: next.partial?.segmentId === segmentId ? null : next.partial,
       };
     }
-    case "question.detected":
+    case "question.detected": {
+      const question = {
+        questionId: event.payload.questionId,
+        text: event.payload.text,
+        manual: event.payload.manual,
+      };
+      const questions = next.questions.some(
+        (entry) => entry.questionId === question.questionId,
+      )
+        ? next.questions
+        : [...next.questions, question];
       return {
         ...next,
-        question: {
-          questionId: event.payload.questionId,
-          text: event.payload.text,
-          manual: event.payload.manual,
-        },
+        question,
+        questions,
         answer: { ...emptyAnswerState, versions: {} },
         error: next.error,
       };
+    }
     case "answer.started": {
       const answerStyle = parseAnswerStyle(event.payload.answerStyle);
       const versions = rememberAnswerVersion(next.answer, event.payload.questionId);
       const cached = versions[answerStyle];
+      const startedAnswer = cached
+        ? {
+            answerId: event.payload.answerId,
+            questionId: event.payload.questionId,
+            text: cached.text,
+            answerStyle,
+            streaming: false,
+          }
+        : {
+            answerId: event.payload.answerId,
+            questionId: event.payload.questionId,
+            text: "",
+            answerStyle,
+            streaming: true,
+          };
       return {
         ...next,
+        answers: upsertTranscriptAnswer(next.answers, startedAnswer),
         answer: cached
           ? {
               answerId: event.payload.answerId,
@@ -154,12 +190,20 @@ export function applySessionEvent(
       if (next.answer.answerId && next.answer.answerId !== event.payload.answerId) {
         return next;
       }
+      const draft = `${next.answer.draft}${event.payload.delta}`;
       return {
         ...next,
+        answers: upsertTranscriptAnswer(next.answers, {
+          answerId: event.payload.answerId,
+          questionId: next.answer.questionId,
+          text: draft,
+          answerStyle: next.answer.answerStyle,
+          streaming: true,
+        }),
         answer: {
           ...next.answer,
           answerId: event.payload.answerId,
-          draft: `${next.answer.draft}${event.payload.delta}`,
+          draft,
           streaming: true,
         },
       };
@@ -174,6 +218,13 @@ export function applySessionEvent(
       const knowledgeMissing = event.payload.knowledgeMissing === true;
       return {
         ...next,
+        answers: upsertTranscriptAnswer(next.answers, {
+          answerId: event.payload.answerId,
+          questionId: event.payload.questionId ?? next.answer.questionId,
+          text: event.payload.text,
+          answerStyle,
+          streaming: false,
+        }),
         answer: {
           ...next.answer,
           answerId: event.payload.answerId,
@@ -228,6 +279,8 @@ export function resetTranscriptState(): TranscriptViewState {
     ...emptyTranscriptState,
     lines: [],
     answer: { ...emptyAnswerState, versions: {} },
+    questions: [],
+    answers: [],
   };
 }
 
@@ -243,6 +296,13 @@ export function showAnswerStyle(
   if (cached) {
     return {
       ...state,
+      answers: upsertTranscriptAnswer(state.answers, {
+        answerId: cached.answerId,
+        questionId: state.answer.questionId ?? state.question?.questionId ?? null,
+        text: cached.text,
+        answerStyle,
+        streaming: false,
+      }),
       answer: {
         ...state.answer,
         answerId: cached.answerId,
@@ -270,6 +330,40 @@ export function showAnswerStyle(
       versions,
     },
   };
+}
+
+export function transcriptAnswerForQuestion(
+  questionId: string,
+  answers: LiveTranscriptAnswer[],
+  currentQuestionId: string | null,
+  selectedStyle: AnswerStyle,
+): LiveTranscriptAnswer | null {
+  const matching = answers.filter(
+    (answer) => answer.questionId === questionId && answer.text.trim(),
+  );
+  if (matching.length === 0) {
+    return null;
+  }
+  if (questionId === currentQuestionId) {
+    const selected = matching.filter((answer) => answer.answerStyle === selectedStyle);
+    if (selected.length > 0) {
+      return selected[selected.length - 1] ?? null;
+    }
+  }
+  return matching[matching.length - 1] ?? null;
+}
+
+function upsertTranscriptAnswer(
+  answers: LiveTranscriptAnswer[],
+  next: LiveTranscriptAnswer,
+): LiveTranscriptAnswer[] {
+  const index = answers.findIndex((answer) => answer.answerId === next.answerId);
+  if (index === -1) {
+    return [...answers, next];
+  }
+  const copy = [...answers];
+  copy[index] = next;
+  return copy;
 }
 
 function rememberAnswerVersion(

@@ -4,6 +4,7 @@ import {
   applySessionEvent,
   emptyTranscriptState,
   showAnswerStyle,
+  transcriptAnswerForQuestion,
 } from "./transcript";
 
 function event(
@@ -224,6 +225,94 @@ describe("transcript UI state", () => {
     expect(restored.answer.answerStyle).toBe("talking_points");
     expect(restored.answer.text).toBe("- Start with the tradeoff.");
     expect(restored.question?.text).toBe("How do you handle retries?");
+  });
+
+  test("keeps spoken lines and pairs each question with its answer", () => {
+    const spoken = applySessionEvent(
+      emptyTranscriptState,
+      event(1, {
+        type: "transcript.final",
+        segmentId: "seg_1",
+        text: "Your application automatically scales from five instances to one hundred instances during peak traffic. Instead of improving performance, the application becomes slower. Why?",
+        startedAtMs: 0,
+        endedAtMs: 800,
+      }),
+    );
+    const detected = applySessionEvent(
+      spoken,
+      event(2, {
+        type: "question.detected",
+        questionId: "q_1",
+        text: "Your application automatically scales from five instances to one hundred instances during peak traffic. Instead of improving performance, the application becomes slower. Why?",
+        confidence: 0.9,
+        manual: false,
+      }),
+    );
+    const answered = applySessionEvent(
+      applySessionEvent(
+        detected,
+        event(3, {
+          type: "answer.started",
+          answerId: "a_1",
+          questionId: "q_1",
+          answerStyle: "talking_points",
+        }),
+      ),
+      event(4, {
+        type: "answer.completed",
+        answerId: "a_1",
+        questionId: "q_1",
+        text: "- Connection pools saturate.\n- Lock contention rises.",
+        answerStyle: "talking_points",
+      }),
+    );
+    expect(answered.lines).toHaveLength(1);
+    expect(answered.questions).toHaveLength(1);
+    const first = transcriptAnswerForQuestion(
+      "q_1",
+      answered.answers,
+      answered.question?.questionId ?? null,
+      "talking_points",
+    );
+    expect(first?.text).toContain("Connection pools saturate");
+    expect(first?.answerStyle).toBe("talking_points");
+
+    const nextQuestion = applySessionEvent(
+      answered,
+      event(5, {
+        type: "question.detected",
+        questionId: "q_2",
+        text: "How would you prevent duplicate jobs?",
+        confidence: 0.9,
+        manual: false,
+      }),
+    );
+    const full = applySessionEvent(
+      applySessionEvent(
+        nextQuestion,
+        event(6, {
+          type: "answer.started",
+          answerId: "a_2",
+          questionId: "q_2",
+          answerStyle: "full_response",
+        }),
+      ),
+      event(7, {
+        type: "answer.completed",
+        answerId: "a_2",
+        questionId: "q_2",
+        text: "I would use an idempotency key and a unique database constraint.",
+        answerStyle: "full_response",
+      }),
+    );
+    expect(full.lines[0]?.text).toContain("five instances");
+    expect(full.questions.map((question) => question.questionId)).toEqual(["q_1", "q_2"]);
+    expect(
+      transcriptAnswerForQuestion("q_1", full.answers, "q_2", "full_response")?.text,
+    ).toContain("Lock contention rises");
+    expect(
+      transcriptAnswerForQuestion("q_2", full.answers, "q_2", "full_response")?.answerStyle,
+    ).toBe("full_response");
   });
 
   test("shows each answer source once", () => {
