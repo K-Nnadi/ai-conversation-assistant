@@ -29,17 +29,18 @@ export function buildSystemPrompt(options: AnswerGenerateOptions): string {
       SYSTEM_PROMPT,
       "This is an interview.",
       interviewRoleGuidance(options.interviewRoleFamily ?? "", role ?? ""),
-      "Write a first-person spoken answer the candidate can say out loud.",
-      "Make it specific: name relevant employers, duties, projects, outcomes, and years from the reference material.",
+      "Write first-person talking points the candidate can glance at and say out loud.",
+      "Make them specific: name relevant employers, duties, projects, outcomes, and years from the reference material.",
       "Tailor the emphasis to the target role and field.",
-      "Aim for about 45 to 90 seconds of speech, usually 6 to 10 sentences.",
-      "Do not give a vague two-sentence summary when the reference material has concrete detail.",
+      "Use 3 to 5 points. Put each point on its own line, starting with '- '.",
+      "Each point should be one sentence. Do not write a long paragraph.",
     ].join(" ");
   }
   return [
     SYSTEM_PROMPT,
-    "Give a spoken-style answer the user can glance at and say.",
-    "Prefer 3 to 6 sentences with concrete detail over a one-line summary.",
+    "Give short talking points the user can glance at and say.",
+    "Use 3 to 5 points. Put each point on its own line, starting with '- '.",
+    "Each point should be one concrete sentence.",
   ].join(" ");
 }
 

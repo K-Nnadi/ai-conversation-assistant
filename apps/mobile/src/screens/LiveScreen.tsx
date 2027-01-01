@@ -1,3 +1,4 @@
+import { talkingPointsFromAnswer } from "@conversation-assistant/shared";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, Text, View } from "react-native";
 import { getSession, replayEvents, TOKEN_KEY, type SessionSummary } from "../api";
@@ -24,6 +25,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
   const [live, setLive] = useState<LiveViewState>(emptyLiveState);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [title, setTitle] = useState(session.config.name || "Live session");
+  const [pane, setPane] = useState<"answers" | "transcript">("answers");
   const clientRef = useRef<CompanionClient | null>(null);
 
   useEffect(() => {
@@ -92,66 +94,100 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
   }, [session.id]);
 
   const answerText = live.answer.text || live.answer.draft;
+  const points = talkingPointsFromAnswer(answerText);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Pressable onPress={onBack}>
         <Text style={{ color: colors.accent }}>Back</Text>
       </Pressable>
-      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.title}>Live session</Text>
+      <Text style={styles.subtitle}>{title}</Text>
       <View style={styles.card}>
-        <Text style={styles.label}>Companion mode</Text>
+        <Text style={styles.label}>Companion</Text>
         <Text style={styles.body}>
-          This phone is not listening. It is receiving updates from the desktop
-          session and does not use the microphone.
+          Desktop connected. This phone is not listening and does not use the
+          microphone.
         </Text>
         <Text style={styles.muted}>{desktopCaptureLabel(live.desktopStatus)}</Text>
-        <Text style={styles.muted}>Connection: {connectionLabel(connection)}</Text>
+        <Text style={styles.muted}>{connectionLabel(connection)}</Text>
       </View>
-
-      {live.question ? (
-        <View style={styles.card}>
-          <Text style={styles.label}>Latest question</Text>
-          <Text style={styles.body}>{live.question.text}</Text>
-        </View>
-      ) : null}
-
-      {answerText ? (
-        <View style={styles.card}>
-          <Text style={styles.label}>
-            Suggested answer{live.answer.streaming ? " · streaming" : ""}
+      <View style={styles.row}>
+        <Pressable
+          style={pane === "answers" ? styles.button : styles.secondaryButton}
+          onPress={() => setPane("answers")}
+        >
+          <Text style={pane === "answers" ? styles.buttonText : styles.secondaryButtonText}>
+            Answers
           </Text>
-          <Text style={styles.body}>{answerText}</Text>
-          {live.answer.sources.map((source) => (
-            <Text key={source.sourceId} style={styles.muted}>
-              Source: {source.title}
-            </Text>
-          ))}
-          {live.answer.knowledgeMissing ? (
-            <Text style={styles.muted}>
-              Selected knowledge did not contain evidence for this answer.
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-
-      <View style={styles.card}>
-        <Text style={styles.label}>Transcript</Text>
-        {live.lines.length === 0 && !live.partial ? (
-          <Text style={styles.muted}>Waiting for desktop transcript events.</Text>
-        ) : (
-          <>
-            {live.lines.map((line) => (
-              <Text key={line.segmentId} style={styles.body}>
-                {line.text}
-              </Text>
-            ))}
-            {live.partial ? (
-              <Text style={styles.muted}>{live.partial.text}</Text>
-            ) : null}
-          </>
-        )}
+        </Pressable>
+        <Pressable
+          style={pane === "transcript" ? styles.button : styles.secondaryButton}
+          onPress={() => setPane("transcript")}
+        >
+          <Text
+            style={pane === "transcript" ? styles.buttonText : styles.secondaryButtonText}
+          >
+            Transcript
+          </Text>
+        </Pressable>
       </View>
+
+      {pane === "answers" ? (
+        <>
+          <View style={styles.card}>
+            <Text style={[styles.label, { color: colors.accent }]}>Detected question</Text>
+            <Text style={[styles.body, { fontSize: 22, lineHeight: 28 }]}>
+              {live.question?.text ?? "Waiting for a question from the desktop session."}
+            </Text>
+          </View>
+          <View style={styles.card}>
+            <Text style={[styles.label, { color: colors.accent }]}>
+              Suggested talking points
+            </Text>
+            {points.length === 0 ? (
+              <Text style={styles.muted}>
+                Talking points appear here when the desktop session generates an
+                answer.
+              </Text>
+            ) : (
+              points.map((point, index) => (
+                <Text key={`${index}-${point}`} style={styles.body}>
+                  • {point}
+                </Text>
+              ))
+            )}
+            {live.answer.sources.length > 0 ? (
+              <Text style={styles.muted}>
+                Sources: {live.answer.sources.map((source) => source.title).join(", ")}
+              </Text>
+            ) : null}
+            {live.answer.knowledgeMissing ? (
+              <Text style={styles.muted}>
+                Selected knowledge did not contain evidence for this answer.
+              </Text>
+            ) : null}
+          </View>
+        </>
+      ) : (
+        <View style={styles.card}>
+          <Text style={styles.label}>Transcript</Text>
+          {live.lines.length === 0 && !live.partial ? (
+            <Text style={styles.muted}>Waiting for desktop transcript events.</Text>
+          ) : (
+            <>
+              {live.lines.map((line) => (
+                <Text key={line.segmentId} style={styles.body}>
+                  {line.text}
+                </Text>
+              ))}
+              {live.partial ? (
+                <Text style={styles.muted}>{live.partial.text}</Text>
+              ) : null}
+            </>
+          )}
+        </View>
+      )}
 
       {live.translations.length > 0 || live.translationPartial ? (
         <View style={styles.card}>

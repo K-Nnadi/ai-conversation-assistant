@@ -33,8 +33,8 @@ describe("answer prompts", () => {
       onDelta: () => undefined,
     });
     expect(prompt).toContain("Backend engineer");
-    expect(prompt).toContain("45 to 90 seconds");
-    expect(prompt).toContain("first-person spoken answer");
+    expect(prompt).toContain("3 to 5 points");
+    expect(prompt).toContain("first-person talking points");
   });
 
   test("adapts interview answers to a non-software role", () => {

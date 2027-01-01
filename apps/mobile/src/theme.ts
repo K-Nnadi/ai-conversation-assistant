@@ -6,8 +6,8 @@ export const colors = {
   border: "#2b3642",
   text: "#f4f7fb",
   muted: "#c5d0dc",
-  accent: "#5eb0ef",
-  good: "#3dd6c6",
+  accent: "#2ec495",
+  good: "#2ec495",
   warn: "#e6c15a",
   bad: "#ef7a7a",
 };
@@ -74,7 +74,7 @@ export const styles = StyleSheet.create({
     alignItems: "center",
   },
   buttonText: {
-    color: "#081018",
+    color: "#06281d",
     fontWeight: "700",
     fontSize: 15,
   },

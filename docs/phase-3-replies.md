@@ -21,7 +21,7 @@ Without a knowledge base, replies must not pretend to know a CV or other private
 
 When a CV or other source is selected and indexed, replies can use that material. Retrieval prefers chunks that share keywords with the question. If none match, the opening chunks of the selected sources are still sent, so a question such as "Tell me about yourself" can use the CV.
 
-Interview and permitted-live-assistance sessions also send the selected field and role. Those replies are first-person spoken answers, tailored to that field and role, and long enough to say out loud rather than a two-sentence summary. A nurse interview should sound like nursing, not software.
+Interview and permitted-live-assistance sessions also send the selected field and role. Those replies are first-person talking points, tailored to that field and role, and specific enough to say out loud rather than a vague summary. A nurse interview should sound like nursing, not software. The overlay and mobile companion show each point as its own line.
 
 ## History and usage
 

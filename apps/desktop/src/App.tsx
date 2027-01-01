@@ -9,7 +9,7 @@ import {
   Title,
   useMantineColorScheme,
 } from "@mantine/core";
-import { clampMeter } from "@conversation-assistant/shared";
+import { clampMeter, talkingPointsFromAnswer } from "@conversation-assistant/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   closeOverlay,
@@ -60,7 +60,7 @@ const idleSnapshot: CaptureSnapshot = {
 function statusLabel(status: CaptureSnapshot["status"]): string {
   switch (status) {
     case "capturing":
-      return "Capturing";
+      return "Listening";
     case "paused":
       return "Paused";
     case "error":
@@ -99,6 +99,7 @@ export function App() {
   const [billingError, setBillingError] = useState<string | null>(null);
   const [view, setView] = useState<"live" | "prepare" | "history">("live");
   const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [livePane, setLivePane] = useState<"answers" | "transcript">("answers");
   const [prep, setPrep] = useState<PrepState>(() => loadPrepState());
   const prepRef = useRef(prep);
   prepRef.current = prep;
@@ -362,16 +363,16 @@ export function App() {
   return (
     <div className="overlay-shell">
       <div
-        className="overlay-card"
+        className={dark ? "overlay-card is-dark" : "overlay-card is-light"}
         style={{
           opacity: opacity / 100,
           background: fullyOpaque
             ? dark
-              ? "rgb(28, 28, 30)"
-              : "rgb(242, 242, 247)"
+              ? "rgb(16, 20, 24)"
+              : "rgb(244, 247, 246)"
             : dark
-              ? "rgba(28, 28, 30, 0.88)"
-              : "rgba(242, 242, 247, 0.9)",
+              ? "rgba(16, 20, 24, 0.92)"
+              : "rgba(244, 247, 246, 0.94)",
           backdropFilter: fullyOpaque ? "none" : undefined,
           color: dark ? "#f5f5f7" : "#1c1c1e",
         }}
@@ -561,96 +562,122 @@ export function App() {
               ) : null}
             </div>
 
-            <div className="ios-section">
-              <Group justify="space-between" className="section-label">
-                <span>Transcript</span>
-                <span>
+            <div className="live-session">
+              <div className="live-session-head">
+                <Text className="live-session-title">
+                  {prep.name.trim() || "Live session"}
+                </Text>
+                <Text size="xs" className="live-session-meta">
                   {linkStatus}
                   {transcript.usageAudioMs
-                    ? ` · ${(transcript.usageAudioMs / 1000).toFixed(0)}s`
+                    ? ` · ${formatClock(transcript.usageAudioMs)}`
                     : ""}
-                </span>
-              </Group>
-              <div className="grouped">
-                <ScrollArea className="transcript-scroll" type="auto">
-                  {transcript.lines.length === 0 && !transcript.partial ? (
-                    <Text size="sm" c="dimmed">
-                      {capturing ? "Listening…" : "Transcript appears here."}
-                    </Text>
-                  ) : null}
-                  {transcript.lines.map((line) => (
-                    <Text key={line.segmentId} size="sm" className="transcript-bubble">
-                      {line.text}
-                    </Text>
-                  ))}
-                  {transcript.partial ? (
-                    <Text size="sm" className="transcript-bubble partial">
-                      {transcript.partial.text}
-                    </Text>
-                  ) : null}
-                </ScrollArea>
+                </Text>
               </div>
-            </div>
-
-            <div className="ios-section">
-              <Group justify="space-between" className="section-label">
-                <span>Suggested reply</span>
+              <div className="live-tabs" role="tablist" aria-label="Live session">
                 <button
                   type="button"
-                  className="reply-button"
-                  onClick={() => {
-                    void handleReply();
-                  }}
-                  disabled={!capturing || busy || transcript.lines.length === 0}
-                  title={replyBlockedReason ?? "Reply, request a suggested reply"}
-                  aria-label="Reply, request a suggested reply"
+                  role="tab"
+                  className={livePane === "answers" ? "is-active" : ""}
+                  aria-selected={livePane === "answers"}
+                  onClick={() => setLivePane("answers")}
                 >
-                  Reply
+                  Answers
                 </button>
-              </Group>
-              <div className="grouped">
-                <div className="grouped-row">
-                  {transcript.question ? (
-                    <Text size="sm" className="question-line">
-                      {transcript.question.text}
-                    </Text>
-                  ) : (
-                    <Text size="sm" c="dimmed">
-                      {capturing
-                        ? "A reply appears after a question, or tap Reply."
-                        : "Suggested replies appear here."}
-                    </Text>
-                  )}
-                </div>
-                <div className="grouped-row">
-                  {transcript.answer.streaming || transcript.answer.draft || transcript.answer.text ? (
-                    <Text size="sm" className="answer-bubble">
-                      {transcript.answer.streaming
-                        ? transcript.answer.draft || "Writing a reply…"
-                        : transcript.answer.text || transcript.answer.draft}
-                    </Text>
-                  ) : transcript.error ? (
-                    <Text size="sm" c="red">
-                      {transcript.error}
-                    </Text>
-                  ) : (
-                    <Text size="sm" c="dimmed">
-                      Generated replies need an OpenAI key on this machine.
-                    </Text>
-                  )}
-                  {!transcript.answer.streaming && transcript.answer.sources.length > 0 ? (
-                    <Text size="xs" c="dimmed" mt={6}>
-                      Sources:{" "}
-                      {transcript.answer.sources.map((source) => source.title).join(", ")}
-                    </Text>
-                  ) : null}
-                  {!transcript.answer.streaming && transcript.answer.knowledgeMissing ? (
-                    <Text size="xs" c="dimmed" mt={6}>
-                      Selected knowledge did not contain evidence for this answer.
-                    </Text>
-                  ) : null}
-                </div>
+                <button
+                  type="button"
+                  role="tab"
+                  className={livePane === "transcript" ? "is-active" : ""}
+                  aria-selected={livePane === "transcript"}
+                  onClick={() => setLivePane("transcript")}
+                >
+                  Transcript
+                </button>
               </div>
+              {livePane === "answers" ? (
+                <>
+                  <section className="live-card" aria-label="Detected question">
+                    <div className="card-kicker">Detected question</div>
+                    {transcript.question ? (
+                      <p className="question-line">{transcript.question.text}</p>
+                    ) : (
+                      <p className="empty-line">
+                        {capturing
+                          ? "A question appears here when one is detected, or use Reply."
+                          : "Detected questions appear here."}
+                      </p>
+                    )}
+                  </section>
+                  <section className="live-card" aria-label="Suggested talking points">
+                    <div className="card-kicker-row">
+                      <div className="card-kicker">Suggested talking points</div>
+                      <button
+                        type="button"
+                        className="reply-button"
+                        onClick={() => {
+                          void handleReply();
+                        }}
+                        disabled={!capturing || busy || transcript.lines.length === 0}
+                        title={replyBlockedReason ?? "Reply, request a suggested reply"}
+                        aria-label="Reply, request a suggested reply"
+                      >
+                        Reply
+                      </button>
+                    </div>
+                    <TalkingPoints
+                      text={
+                        transcript.answer.streaming
+                          ? transcript.answer.draft
+                          : transcript.answer.text || transcript.answer.draft
+                      }
+                      streaming={transcript.answer.streaming}
+                      empty={
+                        transcript.error
+                          ? transcript.error
+                          : "Generated talking points need an OpenAI key on this machine."
+                      }
+                      error={Boolean(transcript.error) && !transcript.answer.draft}
+                    />
+                    {!transcript.answer.streaming &&
+                    transcript.answer.sources.length > 0 ? (
+                      <div className="source-row" aria-label="Sources">
+                        <span className="source-label">Sources</span>
+                        {transcript.answer.sources.map((source) => (
+                          <span key={source.sourceId} className="source-chip">
+                            {source.title}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {!transcript.answer.streaming &&
+                    transcript.answer.knowledgeMissing ? (
+                      <p className="empty-line">
+                        Selected knowledge did not contain evidence for this answer.
+                      </p>
+                    ) : null}
+                  </section>
+                </>
+              ) : (
+                <section className="live-card" aria-label="Transcript">
+                  <ScrollArea className="transcript-scroll" type="auto">
+                    {transcript.lines.length === 0 && !transcript.partial ? (
+                      <Text size="sm" c="dimmed">
+                        {capturing ? "Listening…" : "Transcript appears here."}
+                      </Text>
+                    ) : null}
+                    {transcript.lines.map((line) => (
+                      <Text key={line.segmentId} size="sm" className="transcript-bubble">
+                        {line.text}
+                      </Text>
+                    ))}
+                    {transcript.partial ? (
+                      <Text size="sm" className="transcript-bubble partial">
+                        {transcript.partial.text}
+                      </Text>
+                    ) : null}
+                  </ScrollArea>
+                </section>
+              )}
             </div>
 
             <div className="ios-section">
@@ -874,11 +901,12 @@ export function App() {
                 disabled={busy || snapshot.status === "idle"}
                 title={
                   snapshot.status === "idle"
-                    ? "Stop is available after capture starts."
-                    : "Stop capture"
+                    ? "End session is available after capture starts."
+                    : "End session, stop capture"
                 }
+                aria-label="End session, stop capture"
               >
-                Stop
+                End session
               </Button>
             </div>
           </div>
@@ -896,4 +924,35 @@ export function App() {
       </div>
     </div>
   );
+}
+
+function TalkingPoints({
+  text,
+  streaming,
+  empty,
+  error,
+}: {
+  text: string;
+  streaming: boolean;
+  empty: string;
+  error: boolean;
+}) {
+  const points = talkingPointsFromAnswer(text);
+  if (points.length === 0) {
+    return <p className={error ? "empty-line is-error" : "empty-line"}>{empty}</p>;
+  }
+  return (
+    <ul className="talking-points" aria-busy={streaming}>
+      {points.map((point, index) => (
+        <li key={`${index}-${point}`}>{point}</li>
+      ))}
+    </ul>
+  );
+}
+
+function formatClock(audioMs: number): string {
+  const total = Math.max(0, Math.round(audioMs / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
