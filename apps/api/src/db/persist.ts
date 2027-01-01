@@ -67,8 +67,8 @@ export async function insertSession(
         retain_history, started_at, ended_at, name, description, record_audio,
         knowledge_source_ids, lifecycle, reading_language, answer_language,
         translation_mode, duration_ms, proceed_without_failed,
-        proceed_without_context, audio_device_id
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21)
+        proceed_without_context, audio_device_id, interview_role
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21,$22)
       RETURNING id`,
     [
       userPk,
@@ -92,6 +92,7 @@ export async function insertSession(
       session.config.proceedWithoutFailedSources,
       session.config.proceedWithoutContext,
       session.config.audioDeviceId ?? null,
+      session.config.interviewRole,
     ],
   )) as Array<{ id: number }>;
   const sessionId = Number(rows[0]?.id);
@@ -144,6 +145,7 @@ export async function persistSession(
         proceed_without_failed = $20,
         proceed_without_context = $21,
         audio_device_id = $22,
+        interview_role = $23,
         updated_at = NOW()
       WHERE id = $1 AND deleted_at IS NULL`,
     [
@@ -169,6 +171,7 @@ export async function persistSession(
       session.config.proceedWithoutFailedSources,
       session.config.proceedWithoutContext,
       session.config.audioDeviceId ?? null,
+      session.config.interviewRole,
     ],
   );
 

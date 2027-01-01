@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { OpenAiAnswerProvider, selectAnswerProvider } from "./answer";
+import {
+  OpenAiAnswerProvider,
+  buildSystemPrompt,
+  buildUserPrompt,
+  selectAnswerProvider,
+} from "./answer";
 
 describe("answer provider selection", () => {
   test("returns null when no OpenAI key is configured", () => {
@@ -15,6 +20,50 @@ describe("answer provider selection", () => {
       OPENAI_API_KEY: "sk_test_answer_key",
     });
     expect(provider?.name).toBe("openai");
+  });
+});
+
+describe("answer prompts", () => {
+  test("asks interview answers to be specific and long enough to say", () => {
+    const prompt = buildSystemPrompt({
+      question: "Tell me about yourself.",
+      transcriptContext: [],
+      sessionMode: "interview_practice",
+      interviewRole: "Backend engineer",
+      onDelta: () => undefined,
+    });
+    expect(prompt).toContain("Backend engineer");
+    expect(prompt).toContain("45 to 90 seconds");
+    expect(prompt).toContain("first-person spoken answer");
+  });
+
+  test("includes the interview role in the user prompt", () => {
+    const prompt = buildUserPrompt({
+      question: "Tell me about yourself.",
+      transcriptContext: [],
+      sessionMode: "interview_practice",
+      interviewRole: "Backend engineer",
+      onDelta: () => undefined,
+    });
+    expect(prompt).toContain("Session type: interview_practice");
+    expect(prompt).toContain("Interview role: Backend engineer");
+  });
+
+  test("sends more CV excerpts for an interview answer", () => {
+    const prompt = buildUserPrompt({
+      question: "Tell me about yourself.",
+      transcriptContext: [],
+      sessionMode: "interview_practice",
+      interviewRole: "Backend engineer",
+      knowledgeHits: Array.from({ length: 8 }, (_, index) => ({
+        sourceId: 1,
+        title: "CV",
+        url: null,
+        excerpt: `Career excerpt ${index + 1}`,
+      })),
+      onDelta: () => undefined,
+    });
+    expect(prompt).toContain("Career excerpt 8");
   });
 });
 

@@ -104,6 +104,7 @@ export interface DraftSession {
     readingLanguage: string;
     answerLanguage: string;
     translationMode: "off" | "questions" | "full";
+    interviewRole: string;
     knowledgeSourceIds: number[];
     recordAudio: boolean;
     proceedWithoutFailedSources: boolean;

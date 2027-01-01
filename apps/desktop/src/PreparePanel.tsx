@@ -7,7 +7,12 @@ import {
   TextInput,
   Textarea,
 } from "@mantine/core";
-import { SESSION_MODE_LABELS, type SessionMode } from "@conversation-assistant/shared";
+import {
+  INTERVIEW_ROLE_OPTIONS,
+  SESSION_MODE_LABELS,
+  isInterviewMode,
+  type SessionMode,
+} from "@conversation-assistant/shared";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef, useState, type DragEvent } from "react";
@@ -416,6 +421,57 @@ export function PreparePanel({
               }}
             />
           </div>
+          {isInterviewMode(prep.mode) ? (
+            <div className="grouped-row">
+              <Select
+                label="Interview role"
+                variant="unstyled"
+                placeholder="Select the role"
+                data={INTERVIEW_ROLE_OPTIONS.map((role) => ({
+                  value: role,
+                  label: role,
+                }))}
+                value={
+                  INTERVIEW_ROLE_OPTIONS.includes(
+                    prep.interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
+                  )
+                    ? prep.interviewRole
+                    : prep.interviewRole
+                      ? "Other"
+                      : null
+                }
+                disabled={disabled}
+                onChange={(value) => {
+                  if (value) {
+                    void persist({
+                      ...prep,
+                      interviewRole: value === "Other" ? prep.interviewRole || "Other" : value,
+                    });
+                  }
+                }}
+              />
+              {prep.interviewRole === "Other" ||
+              (prep.interviewRole &&
+                !INTERVIEW_ROLE_OPTIONS.includes(
+                  prep.interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
+                )) ? (
+                <TextInput
+                  mt="xs"
+                  label="Role title"
+                  variant="unstyled"
+                  placeholder="e.g. Platform engineer"
+                  value={prep.interviewRole === "Other" ? "" : prep.interviewRole}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    onChange({ ...prep, interviewRole: event.currentTarget.value })
+                  }
+                  onBlur={() => {
+                    void persist(prep);
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
           <div className="grouped-row">
             <Textarea
               label="Description"
@@ -881,6 +937,7 @@ function draftBody(prep: PrepState): Record<string, unknown> {
     readingLanguage: prep.readingLanguage,
     answerLanguage: prep.answerLanguage,
     translationMode: prep.translationMode,
+    interviewRole: prep.interviewRole,
     recordAudio: prep.recordAudio,
     proceedWithoutFailedSources: prep.proceedWithoutFailedSources,
     proceedWithoutContext: prep.proceedWithoutContext,

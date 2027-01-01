@@ -1,0 +1,2 @@
+ALTER TABLE sessions
+  ADD COLUMN IF NOT EXISTS interview_role TEXT NOT NULL DEFAULT '';

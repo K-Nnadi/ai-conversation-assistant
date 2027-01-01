@@ -35,6 +35,8 @@ export { detectQuestion, type QuestionDetection } from "./question-detector";
 export {
   ANSWER_KEY_REQUIRED_MESSAGE,
   OpenAiAnswerProvider,
+  buildSystemPrompt,
+  buildUserPrompt,
   resolveAnswerProviderFromSettings,
   selectAnswerProvider,
 } from "./answer";

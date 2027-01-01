@@ -1,6 +1,8 @@
 export {
+  INTERVIEW_ROLE_OPTIONS,
   SESSION_MODE_LABELS,
   canTransitionSession,
+  isInterviewMode,
   captureConsentSchema,
   generateSessionTitle,
   historyPreferenceSchema,
@@ -15,6 +17,7 @@ export {
   transitionSession,
   type CaptureConsent,
   type HistoryPreference,
+  type InterviewRoleOption,
   type SessionConfig,
   type SessionDraftPatch,
   type SessionLifecycle,

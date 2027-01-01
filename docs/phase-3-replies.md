@@ -21,6 +21,8 @@ Without a knowledge base, replies must not pretend to know a CV or other private
 
 When a CV or other source is selected and indexed, replies can use that material. Retrieval prefers chunks that share keywords with the question. If none match, the opening chunks of the selected sources are still sent, so a question such as "Tell me about yourself" can use the CV.
 
+Interview and permitted-live-assistance sessions also send the selected role. Those replies are first-person spoken answers, tailored to the role, and long enough to say out loud rather than a two-sentence summary.
+
 ## History and usage
 
 Completed answers are stored only when session history is set to save. Discarded sessions keep no answer events. `session.usage.updated` includes `answerTokens`.

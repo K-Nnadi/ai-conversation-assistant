@@ -48,6 +48,9 @@ export class SessionEntity extends BaseDbEntity {
 
   @Column({ name: "record_audio", type: "boolean" })
   recordAudio!: boolean;
+
+  @Column({ name: "interview_role", type: "text", default: "" })
+  interviewRole!: string;
 }
 
 @Entity({ name: "session_events" })

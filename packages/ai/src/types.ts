@@ -48,6 +48,8 @@ export interface AnswerGenerateOptions {
   knowledgeHits?: AnswerKnowledgeHit[];
   knowledgeMissing?: boolean;
   answerLanguage?: string;
+  sessionMode?: string;
+  interviewRole?: string;
   onDelta: (delta: string) => void;
   signal?: AbortSignal;
 }

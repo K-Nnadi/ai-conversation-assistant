@@ -17,6 +17,7 @@ import {
 import {
   audioMsFromPcm16leBytes,
   captureConsentSchema,
+  isInterviewMode,
   lifecycleFromStatus,
   resolveSessionName,
   sessionConfigSchema,
@@ -57,11 +58,17 @@ export interface SessionHubHooks {
       sourceIds: EntityId[],
       proceedWithoutFailed?: boolean,
     ): Promise<void>;
-    retrieve(userId: string, sourceIds: EntityId[], query: string): Promise<string[]>;
+    retrieve(
+      userId: string,
+      sourceIds: EntityId[],
+      query: string,
+      limit?: number,
+    ): Promise<string[]>;
     retrieveHits?(
       userId: string,
       sourceIds: EntityId[],
       query: string,
+      limit?: number,
     ): Promise<KnowledgeHit[]>;
     freezeVersions?(
       userId: string,
@@ -261,6 +268,8 @@ export class SessionHub {
           proceedWithoutFailedSources: Boolean(row.proceed_without_failed),
           proceedWithoutContext: Boolean(row.proceed_without_context),
           audioDeviceId: (row.audio_device_id as string | null) ?? undefined,
+          interviewRole:
+            typeof row.interview_role === "string" ? row.interview_role : "",
           captureConsent: parseJsonValue(row.capture_consent) ?? undefined,
         });
         const lifecycle = (row.lifecycle as SessionLifecycle) ?? "draft";
@@ -679,11 +688,13 @@ export class SessionHub {
     });
 
     try {
+      const knowledgeLimit = isInterviewMode(session.config.mode) ? 8 : 4;
       const knowledgeHits = this.hooks.knowledge?.retrieveHits
         ? await this.hooks.knowledge.retrieveHits(
             session.userId,
             session.config.knowledgeSourceIds,
             question,
+            knowledgeLimit,
           )
         : [];
       const knowledgeContext =
@@ -694,6 +705,7 @@ export class SessionHub {
                 session.userId,
                 session.config.knowledgeSourceIds,
                 question,
+                knowledgeLimit,
               )
             : [];
       const knowledgeMissing =
@@ -707,6 +719,8 @@ export class SessionHub {
         knowledgeHits,
         knowledgeMissing,
         answerLanguage: session.config.answerLanguage,
+        sessionMode: session.config.mode,
+        interviewRole: session.config.interviewRole,
         signal: abort.signal,
         onDelta: (delta) => {
           if (

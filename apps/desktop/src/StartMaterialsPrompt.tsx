@@ -1,4 +1,10 @@
-import { Button, Checkbox, FileButton, Modal, Text, TextInput } from "@mantine/core";
+import { Button, Checkbox, FileButton, Modal, Select, Text, TextInput } from "@mantine/core";
+import {
+  INTERVIEW_ROLE_OPTIONS,
+  SESSION_MODE_LABELS,
+  isInterviewMode,
+  type SessionMode,
+} from "@conversation-assistant/shared";
 import { useEffect, useState } from "react";
 import {
   attachSessionSource,
@@ -38,6 +44,9 @@ export function StartMaterialsPrompt({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [defaultIds, setDefaultIds] = useState<number[]>(prep.defaultSourceIds);
   const [draftId, setDraftId] = useState<number | null>(prep.draftId);
+  const [mode, setMode] = useState<SessionMode>(prep.mode);
+  const [interviewRole, setInterviewRole] = useState(prep.interviewRole);
+  const [customRole, setCustomRole] = useState("");
   const [url, setUrl] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +59,13 @@ export function StartMaterialsPrompt({
     setError(null);
     setNotice(null);
     setUrl("");
+    setMode(prep.mode);
+    const savedRole = prep.interviewRole.trim();
+    const listedRole = INTERVIEW_ROLE_OPTIONS.includes(
+      savedRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
+    );
+    setInterviewRole(savedRole && !listedRole ? "Other" : savedRole);
+    setCustomRole(savedRole && !listedRole ? savedRole : "");
     void (async () => {
       try {
         const listed = await listKnowledge();
@@ -95,7 +111,8 @@ export function StartMaterialsPrompt({
 
   async function ensureDraft(sourceIds: number[]): Promise<number> {
     const body = {
-      mode: prep.mode,
+      mode,
+      interviewRole: resolvedInterviewRole(),
       history: prep.saveHistory ? "save" : "discard",
       name: prep.name,
       description: prep.description,
@@ -115,6 +132,8 @@ export function StartMaterialsPrompt({
         onPrepChange({
           ...prep,
           draftId: updated.id,
+          mode,
+          interviewRole: resolvedInterviewRole(),
           selectedSourceIds: sourceIds,
           defaultSourceIds: defaultIds,
         });
@@ -129,6 +148,8 @@ export function StartMaterialsPrompt({
       ...prep,
       draftId: created.id,
       name: created.config.name,
+      mode,
+      interviewRole: resolvedInterviewRole(),
       selectedSourceIds: sourceIds,
       defaultSourceIds: defaultIds,
     });
@@ -163,8 +184,21 @@ export function StartMaterialsPrompt({
     });
   }
 
+  function resolvedInterviewRole(): string {
+    if (!isInterviewMode(mode)) {
+      return "";
+    }
+    if (interviewRole === "Other") {
+      return customRole.trim();
+    }
+    return interviewRole.trim();
+  }
+
   async function confirm(sourceIds: number[]) {
     await run(async () => {
+      if (isInterviewMode(mode) && !resolvedInterviewRole()) {
+        throw new Error("Select the interview role before starting.");
+      }
       if (sourceIds.length > 0) {
         const draftId = await ensureDraft(sourceIds);
         for (const sourceId of sourceIds) {
@@ -192,6 +226,8 @@ export function StartMaterialsPrompt({
       }
       onPrepChange({
         ...prep,
+        mode,
+        interviewRole: resolvedInterviewRole(),
         selectedSourceIds: sourceIds,
         defaultSourceIds: defaultIds,
       });
@@ -205,7 +241,7 @@ export function StartMaterialsPrompt({
     <Modal
       opened={opened}
       onClose={onCancel}
-      title="Can any material assist this session?"
+      title="Start session"
       centered
       radius="lg"
       size="92%"
@@ -220,8 +256,84 @@ export function StartMaterialsPrompt({
       }}
     >
       <Text size="sm" mb="sm">
-        Upload a file, reuse a saved source, or start without materials. You can
-        keep up to 3 default resources for later sessions.
+        Choose the session type, then add any material that can help. For an
+        interview, pick the role so replies can be specific.
+      </Text>
+
+      <div className="grouped" style={{ marginBottom: 12 }}>
+        <div className="grouped-row">
+          <Select
+            label="Session type"
+            variant="unstyled"
+            data={Object.entries(SESSION_MODE_LABELS).map(([value, label]) => ({
+              value,
+              label,
+            }))}
+            value={mode}
+            disabled={disabled}
+            onChange={(value) => {
+              if (value) {
+                setMode(value as SessionMode);
+              }
+            }}
+          />
+        </div>
+        {isInterviewMode(mode) ? (
+          <div className="grouped-row">
+            <Select
+              label="Interview role"
+              variant="unstyled"
+              placeholder="Select the role"
+              data={INTERVIEW_ROLE_OPTIONS.map((role) => ({
+                value: role,
+                label: role,
+              }))}
+              value={
+                INTERVIEW_ROLE_OPTIONS.includes(
+                  interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
+                )
+                  ? interviewRole
+                  : interviewRole || customRole
+                    ? "Other"
+                    : null
+              }
+              disabled={disabled}
+              onChange={(value) => {
+                if (!value) {
+                  return;
+                }
+                setInterviewRole(value);
+                if (value !== "Other") {
+                  setCustomRole("");
+                }
+              }}
+            />
+            {interviewRole === "Other" ||
+            (interviewRole &&
+              !INTERVIEW_ROLE_OPTIONS.includes(
+                interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
+              )) ? (
+              <TextInput
+                mt="xs"
+                label="Role title"
+                variant="unstyled"
+                placeholder="e.g. Platform engineer"
+                value={interviewRole === "Other" ? customRole : interviewRole}
+                disabled={disabled}
+                onChange={(event) => {
+                  setInterviewRole("Other");
+                  setCustomRole(event.currentTarget.value);
+                }}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <Text size="sm" mb="sm">
+        Can any material assist this session? Upload a file, reuse a saved
+        source, or start without materials. You can keep up to 3 default
+        resources for later sessions.
       </Text>
 
       <div className="grouped">

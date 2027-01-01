@@ -43,10 +43,10 @@ async function bootstrap() {
       knowledge: {
         assertReady: (userId, sourceIds, proceedWithoutFailed) =>
           knowledge.assertReady(userId, sourceIds, proceedWithoutFailed),
-        retrieve: (userId, sourceIds, query) =>
-          knowledge.retrieve(userId, sourceIds, query),
-        retrieveHits: (userId, sourceIds, query) =>
-          knowledge.retrieveHits(userId, sourceIds, query),
+        retrieve: (userId, sourceIds, query, limit) =>
+          knowledge.retrieve(userId, sourceIds, query, limit),
+        retrieveHits: (userId, sourceIds, query, limit) =>
+          knowledge.retrieveHits(userId, sourceIds, query, limit),
         freezeVersions: (userId, sessionId, sourceIds) =>
           knowledge.freezeVersions(userId, sessionId, sourceIds),
       },
