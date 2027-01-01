@@ -34,7 +34,7 @@ export function retrieveRelevantChunks(
     .map((term) => term.trim())
     .filter((term) => term.length > 2);
   if (terms.length === 0) {
-    return chunks.slice(0, limit);
+    return spreadChunks(chunks, limit);
   }
 
   const ranked = chunks
@@ -55,11 +55,28 @@ export function retrieveRelevantChunks(
   // keywords with a CV. Keep the selected sources available instead of
   // treating that as missing knowledge.
   if (ranked.length === 0) {
-    return chunks.slice(0, limit);
+    return spreadChunks(chunks, limit);
   }
   if (ranked.length >= limit) {
     return ranked;
   }
-  const extras = chunks.filter((chunk) => !ranked.includes(chunk));
-  return [...ranked, ...extras].slice(0, limit);
+  const extras = spreadChunks(
+    chunks.filter((chunk) => !ranked.includes(chunk)),
+    limit - ranked.length,
+  );
+  return [...ranked, ...extras];
+}
+
+function spreadChunks(chunks: string[], limit: number): string[] {
+  if (limit <= 0 || chunks.length === 0) {
+    return [];
+  }
+  if (chunks.length <= limit) {
+    return chunks.slice(0, limit);
+  }
+  const headCount = Math.ceil(limit / 2);
+  const tailCount = limit - headCount;
+  const head = chunks.slice(0, headCount);
+  const tail = chunks.slice(chunks.length - tailCount);
+  return [...head, ...tail.filter((chunk) => !head.includes(chunk))];
 }

@@ -2,6 +2,7 @@ import {
   ANSWER_STYLE_LABELS,
   answerCardTitle,
   parseAnswerStyle,
+  proseFromAnswer,
   talkingPointsFromAnswer,
   type AnswerStyle,
 } from "@conversation-assistant/shared";
@@ -219,7 +220,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
                   : "Talking points appear here when the desktop session generates an answer."}
               </Text>
             ) : displayStyle === "full_response" ? (
-              <Text style={styles.body}>{answerText}</Text>
+              <Text style={styles.body}>{proseFromAnswer(answerText)}</Text>
             ) : (
               points.map((point, index) => (
                 <Text key={`${index}-${point}`} style={styles.body}>
@@ -229,7 +230,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
             )}
             {live.answer.answerId && live.answer.answerStyle !== answerStyle ? (
               <Text style={styles.muted}>
-                This answer used {ANSWER_STYLE_LABELS[live.answer.answerStyle].toLowerCase()}.
+                This answer was generated as {ANSWER_STYLE_LABELS[live.answer.answerStyle].toLowerCase()}.
                 The next reply will use {ANSWER_STYLE_LABELS[answerStyle].toLowerCase()}.
               </Text>
             ) : null}

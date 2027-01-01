@@ -22,11 +22,24 @@ describe("knowledge chunk retrieval", () => {
     const hits = retrieveRelevantChunks(chunks, "Tell me about yourself.");
     expect(hits).toHaveLength(12);
     expect(hits[0]).toBe("Career detail 1");
-    expect(hits[11]).toBe("Career detail 12");
+    expect(hits).toContain("Career detail 14");
   });
 
   test("falls back to selected CV chunks when the question shares no keywords", () => {
     const hits = retrieveRelevantChunks([cv], "Tell me about yourself.");
     expect(hits).toEqual([cv]);
+  });
+
+  test("keeps later CV chunks so education is not dropped", () => {
+    const chunks = [
+      "Professional summary for a software engineer.",
+      "Backend skills in TypeScript and PostgreSQL.",
+      "Recent platform work on payments.",
+      "Earlier junior developer work.",
+      "Education: MSc Aerospace Engineering and BEng Mechanical Engineering.",
+    ];
+    const hits = retrieveRelevantChunks(chunks, "Tell me about yourself.", 4);
+    expect(hits[0]).toContain("Professional summary");
+    expect(hits.join(" ")).toContain("Education: MSc Aerospace Engineering");
   });
 });

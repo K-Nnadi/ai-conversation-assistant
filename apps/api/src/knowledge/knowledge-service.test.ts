@@ -128,6 +128,45 @@ describe("knowledge upload and indexing", () => {
     expect((await service.list("user_1")).length).toBe(1);
   });
 
+  test("keeps CV experience and education when a longer knowledge base is also selected", async () => {
+    const service = new KnowledgeService(new MemoryKnowledgeStore());
+    const knowledgeBase = await service.upload("user_1", "Dev", {
+      filename: "career-knowledge-base.md",
+      mimeType: "text/markdown",
+      contentBase64: encode(
+        Array.from(
+          { length: 40 },
+          (_, index) =>
+            `Knowledge note ${index + 1}. ${"The candidate is motivated by technical growth and platform work. ".repeat(8)}`,
+        ).join("\n\n"),
+      ),
+    });
+    const cv = await service.upload("user_1", "Dev", {
+      filename: "candidate-cv.md",
+      mimeType: "text/markdown",
+      contentBase64: encode(
+        [
+          "Professional summary. Fullstack software engineer with experience at Script Assist.",
+          "Built payment workflows and partner APIs at Script Assist.",
+          "Junior developer work on authorisation and clinical documents.",
+          "Education. MSc Aerospace Engineering, Brunel University. BEng Mechanical Engineering, University of Warwick.",
+        ].join("\n\n"),
+      ),
+    });
+    await service.index("user_1", knowledgeBase.id);
+    await service.index("user_1", cv.id);
+    const hits = await service.retrieveHits(
+      "user_1",
+      [knowledgeBase.id, cv.id],
+      "Tell me about yourself.",
+    );
+    const joined = hits.map((hit) => hit.excerpt).join(" ");
+    expect(hits.some((hit) => hit.sourceId === cv.id)).toBe(true);
+    expect(joined).toContain("Script Assist");
+    expect(joined).toContain("Brunel University");
+    expect(joined).toContain("University of Warwick");
+  });
+
   test("marks interrupted processing as failed instead of leaving it stuck", async () => {
     const store = new MemoryKnowledgeStore();
     const service = new KnowledgeService(store);

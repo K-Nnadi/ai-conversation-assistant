@@ -63,6 +63,7 @@ describe("answer prompts", () => {
     expect(prompt).toContain("complete sentences");
     expect(prompt).toContain("Do not use a bullet list");
     expect(prompt).toContain("30 seconds to 2 minutes");
+    expect(prompt).toContain("past experience and education");
     expect(prompt).not.toContain("4 to 6 points");
   });
 

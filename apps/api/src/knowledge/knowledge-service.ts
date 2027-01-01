@@ -16,6 +16,7 @@ import {
 } from "./knowledge-store";
 import {
   toPublicSource,
+  type KnowledgeChunkRecord,
   type KnowledgeHit,
   type PublicKnowledgeSource,
 } from "./types";
@@ -247,25 +248,16 @@ export class KnowledgeService {
       return [];
     }
     const chunks = await this.store.listChunks(userId, sourceIds);
-    const selected = retrieveRelevantChunks(
-      chunks.map((chunk) => chunk.text),
-      query,
-      limit,
-    );
-    const hits: KnowledgeHit[] = [];
-    for (const excerpt of selected) {
-      const chunk = chunks.find((entry) => entry.text === excerpt);
-      if (!chunk) {
-        continue;
-      }
-      hits.push({
-        sourceId: chunk.sourceId,
-        title: chunk.title,
-        url: chunk.sourceUrl,
-        excerpt: chunk.text,
-      });
-    }
-    return hits;
+    const groups = sourceIds
+      .map((sourceId) => chunks.filter((chunk) => chunk.sourceId === sourceId))
+      .filter((group) => group.length > 0);
+    const selected = selectAcrossSources(groups, query, limit);
+    return selected.map((chunk) => ({
+      sourceId: chunk.sourceId,
+      title: chunk.title,
+      url: chunk.sourceUrl,
+      excerpt: chunk.text,
+    }));
   }
 
   async freezeVersions(
@@ -484,6 +476,44 @@ export class KnowledgeService {
     }
     await persistUser(this.dataSource, userId, displayName);
   }
+}
+
+function selectAcrossSources(
+  groups: KnowledgeChunkRecord[][],
+  query: string,
+  limit: number,
+): KnowledgeChunkRecord[] {
+  if (groups.length === 0 || limit <= 0) {
+    return [];
+  }
+  const base = Math.max(1, Math.floor(limit / groups.length));
+  const selected: KnowledgeChunkRecord[] = [];
+  const leftovers: KnowledgeChunkRecord[] = [];
+  for (const group of groups) {
+    const pickedTexts = new Set(
+      retrieveRelevantChunks(
+        group.map((chunk) => chunk.text),
+        query,
+        Math.min(base, limit - selected.length),
+      ),
+    );
+    for (const chunk of group) {
+      if (pickedTexts.has(chunk.text) && selected.length < limit) {
+        selected.push(chunk);
+      } else {
+        leftovers.push(chunk);
+      }
+    }
+  }
+  for (const chunk of leftovers) {
+    if (selected.length >= limit) {
+      break;
+    }
+    if (!selected.includes(chunk)) {
+      selected.push(chunk);
+    }
+  }
+  return selected;
 }
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {

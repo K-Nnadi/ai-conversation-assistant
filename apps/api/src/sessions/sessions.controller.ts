@@ -295,10 +295,11 @@ export class SessionsController {
   async reply(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,
+    @Body() body: unknown,
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.requestReply(parseEntityId(id), user.id);
+      return await this.sessions.requestReply(parseEntityId(id), user.id, body ?? {});
     } catch (error) {
       throw this.toHttp(error);
     }

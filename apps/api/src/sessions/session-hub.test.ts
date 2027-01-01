@@ -290,6 +290,28 @@ describe("session hub", () => {
     }
   });
 
+  test("reply uses the full-response style sent with the request", async () => {
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => new FakeProvider(), () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await hub.requestReply(created.id, "user_1", { answerStyle: "full_response" });
+    expect(answers.lastOptions?.answerStyle).toBe("full_response");
+    const completed = hub
+      .replay(created.id, "user_1", 0)
+      .find((event) => event.payload.type === "answer.completed");
+    expect(completed?.payload.type).toBe("answer.completed");
+    if (completed?.payload.type === "answer.completed") {
+      expect(completed.payload.answerStyle).toBe("full_response");
+    }
+  });
+
   test("shows a missing-key error instead of inventing a reply", async () => {
     const transcription = new FakeProvider();
     transcription.finalText = "What is your notice period?";

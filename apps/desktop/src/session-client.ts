@@ -115,13 +115,13 @@ export class SessionClient {
     }
   }
 
-  async reply(): Promise<void> {
+  async reply(answerStyle?: "talking_points" | "full_response"): Promise<void> {
     if (!this.sessionId) {
       throw new Error("Start a session before requesting a reply");
     }
     await this.request(`/v1/sessions/${this.sessionId}/reply`, {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify(answerStyle ? { answerStyle } : {}),
     });
   }
 

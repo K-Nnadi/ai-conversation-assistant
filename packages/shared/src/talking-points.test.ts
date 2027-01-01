@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { talkingPointsFromAnswer } from "./talking-points";
+import { proseFromAnswer, talkingPointsFromAnswer } from "./talking-points";
 
 describe("talking points", () => {
   test("splits a bullet list into glanceable points", () => {
@@ -24,5 +24,18 @@ describe("talking points", () => {
     expect(talkingPointsFromAnswer("- Use an idempotency")).toEqual([
       "Use an idempotency",
     ]);
+  });
+
+  test("keeps a full response as prose", () => {
+    expect(
+      proseFromAnswer(
+        "I studied mechanical engineering at Warwick and aerospace engineering at Brunel. I then moved into software engineering at Script Assist.",
+      ),
+    ).toBe(
+      "I studied mechanical engineering at Warwick and aerospace engineering at Brunel. I then moved into software engineering at Script Assist.",
+    );
+    expect(
+      proseFromAnswer("- Script Assist backend work.\n- Brunel MSc."),
+    ).toBe("Script Assist backend work. Brunel MSc.");
   });
 });

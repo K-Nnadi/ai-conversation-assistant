@@ -493,10 +493,25 @@ export class SessionHub {
     return this.publicSession(session);
   }
 
-  async requestReply(sessionId: EntityId, userId: string): Promise<LiveSession> {
+  async requestReply(
+    sessionId: EntityId,
+    userId: string,
+    rawStyle?: unknown,
+  ): Promise<LiveSession> {
     const session = this.requireOwned(sessionId, userId);
     if (session.status !== "capturing") {
       throw new Error("Replies can only be generated while the session is capturing");
+    }
+    const requestedStyle =
+      typeof rawStyle === "object" && rawStyle !== null && "answerStyle" in rawStyle
+        ? (rawStyle as { answerStyle?: unknown }).answerStyle
+        : rawStyle;
+    if (requestedStyle !== undefined && requestedStyle !== null && requestedStyle !== "") {
+      session.config = {
+        ...session.config,
+        answerStyle: answerStyleSchema.parse(requestedStyle),
+      };
+      await this.persistSession(session);
     }
     const latest = session.lastFinalText?.trim();
     if (!latest) {

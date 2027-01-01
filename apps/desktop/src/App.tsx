@@ -13,6 +13,7 @@ import {
   ANSWER_STYLE_LABELS,
   answerCardTitle,
   clampMeter,
+  proseFromAnswer,
   talkingPointsFromAnswer,
   type AnswerStyle,
 } from "@conversation-assistant/shared";
@@ -306,7 +307,8 @@ export function App() {
 
   async function handleReply() {
     await run(async () => {
-      await clientRef.current?.reply();
+      await clientRef.current?.setAnswerStyle(answerStyle);
+      await clientRef.current?.reply(answerStyle);
     });
   }
 
@@ -712,9 +714,9 @@ export function App() {
                     {transcript.answer.answerId &&
                     transcript.answer.answerStyle !== answerStyle ? (
                       <p className="empty-line">
-                        This answer used{" "}
+                        This answer was generated as{" "}
                         {ANSWER_STYLE_LABELS[transcript.answer.answerStyle].toLowerCase()}.
-                        The next reply will use{" "}
+                        Press Reply to generate a{" "}
                         {ANSWER_STYLE_LABELS[answerStyle].toLowerCase()}.
                       </p>
                     ) : null}
@@ -1025,7 +1027,7 @@ function AnswerBody({
   if (style === "full_response") {
     return (
       <p className="full-response" aria-busy={streaming}>
-        {text.trim()}
+        {proseFromAnswer(text)}
       </p>
     );
   }
