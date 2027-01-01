@@ -18,7 +18,6 @@ import {
   answerStyleSchema,
   audioMsFromPcm16leBytes,
   captureConsentSchema,
-  isInterviewMode,
   lifecycleFromStatus,
   resolveSessionName,
   sessionConfigSchema,
@@ -718,7 +717,7 @@ export class SessionHub {
     });
 
     try {
-      const knowledgeLimit = isInterviewMode(session.config.mode) ? 8 : 4;
+      const knowledgeLimit = 12;
       const knowledgeHits = this.hooks.knowledge?.retrieveHits
         ? await this.hooks.knowledge.retrieveHits(
             session.userId,

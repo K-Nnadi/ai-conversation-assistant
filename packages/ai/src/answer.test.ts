@@ -33,8 +33,9 @@ describe("answer prompts", () => {
       onDelta: () => undefined,
     });
     expect(prompt).toContain("Backend engineer");
-    expect(prompt).toContain("3 to 5 points");
+    expect(prompt).toContain("4 to 6 points");
     expect(prompt).toContain("first-person talking points");
+    expect(prompt).toContain("30 seconds to 2 minutes");
   });
 
   test("asks talking-point replies to stay as glanceable bullets", () => {
@@ -45,8 +46,9 @@ describe("answer prompts", () => {
       answerStyle: "talking_points",
       onDelta: () => undefined,
     });
-    expect(prompt).toContain("3 to 5 points");
+    expect(prompt).toContain("4 to 6 points");
     expect(prompt).toContain("starting with '- '");
+    expect(prompt).toContain("30 seconds to 2 minutes");
     expect(prompt).not.toContain("Do not use a bullet list");
   });
 
@@ -60,7 +62,8 @@ describe("answer prompts", () => {
     });
     expect(prompt).toContain("complete sentences");
     expect(prompt).toContain("Do not use a bullet list");
-    expect(prompt).not.toContain("3 to 5 points");
+    expect(prompt).toContain("30 seconds to 2 minutes");
+    expect(prompt).not.toContain("4 to 6 points");
   });
 
   test("asks interview full responses to stay first-person prose", () => {
@@ -75,7 +78,8 @@ describe("answer prompts", () => {
     expect(prompt).toContain("Backend engineer");
     expect(prompt).toContain("first-person spoken answer");
     expect(prompt).toContain("Do not use a bullet list");
-    expect(prompt).not.toContain("3 to 5 points");
+    expect(prompt).toContain("30 seconds to 2 minutes");
+    expect(prompt).not.toContain("4 to 6 points");
   });
 
   test("adapts interview answers to a non-software role", () => {
@@ -109,13 +113,13 @@ describe("answer prompts", () => {
     expect(prompt).toContain("Interview role: Registered nurse");
   });
 
-  test("sends more CV excerpts for an interview answer", () => {
+  test("sends selected CV and knowledge excerpts for a detailed answer", () => {
     const prompt = buildUserPrompt({
       question: "Tell me about yourself.",
       transcriptContext: [],
       sessionMode: "interview_practice",
       interviewRole: "Backend engineer",
-      knowledgeHits: Array.from({ length: 8 }, (_, index) => ({
+      knowledgeHits: Array.from({ length: 12 }, (_, index) => ({
         sourceId: 1,
         title: "CV",
         url: null,
@@ -123,7 +127,40 @@ describe("answer prompts", () => {
       })),
       onDelta: () => undefined,
     });
-    expect(prompt).toContain("Career excerpt 8");
+    expect(prompt).toContain("Career excerpt 12");
+  });
+
+  test("allows enough tokens for a spoken answer of up to two minutes", async () => {
+    const originalFetch = globalThis.fetch;
+    let maxTokens = 0;
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { max_tokens?: number };
+      maxTokens = body.max_tokens ?? 0;
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('data: {"choices":[{"delta":{"content":"A detailed reply."}}]}\n\n'),
+          );
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const provider = new OpenAiAnswerProvider("sk_secret_answer_key");
+      await provider.generate({
+        question: "Tell me about a complex project.",
+        transcriptContext: [],
+        answerStyle: "full_response",
+        onDelta: () => undefined,
+      });
+      expect(maxTokens).toBeGreaterThanOrEqual(1200);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

@@ -26,7 +26,7 @@ export function chunkText(text: string): string[] {
 export function retrieveRelevantChunks(
   chunks: string[],
   query: string,
-  limit = 4,
+  limit = 12,
 ): string[] {
   const terms = query
     .toLowerCase()
@@ -57,5 +57,9 @@ export function retrieveRelevantChunks(
   if (ranked.length === 0) {
     return chunks.slice(0, limit);
   }
-  return ranked;
+  if (ranked.length >= limit) {
+    return ranked;
+  }
+  const extras = chunks.filter((chunk) => !ranked.includes(chunk));
+  return [...ranked, ...extras].slice(0, limit);
 }

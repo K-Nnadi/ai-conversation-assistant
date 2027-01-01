@@ -231,7 +231,7 @@ export class KnowledgeService {
     userId: string,
     sourceIds: EntityId[],
     query: string,
-    limit = 4,
+    limit = 12,
   ): Promise<string[]> {
     const hits = await this.retrieveHits(userId, sourceIds, query, limit);
     return hits.map((hit) => hit.excerpt);
@@ -241,7 +241,7 @@ export class KnowledgeService {
     userId: string,
     sourceIds: EntityId[],
     query: string,
-    limit = 4,
+    limit = 12,
   ): Promise<KnowledgeHit[]> {
     if (sourceIds.length === 0) {
       return [];

@@ -13,9 +13,16 @@ describe("knowledge chunk retrieval", () => {
       ],
       "How do Stripe webhook retries work?",
     );
-    expect(hits).toEqual([
-      "The billing service retries failed Stripe webhooks.",
-    ]);
+    expect(hits[0]).toBe("The billing service retries failed Stripe webhooks.");
+    expect(hits).toContain("Office snacks are restocked on Friday.");
+  });
+
+  test("keeps more selected chunks available for a detailed answer", () => {
+    const chunks = Array.from({ length: 14 }, (_, index) => `Career detail ${index + 1}`);
+    const hits = retrieveRelevantChunks(chunks, "Tell me about yourself.");
+    expect(hits).toHaveLength(12);
+    expect(hits[0]).toBe("Career detail 1");
+    expect(hits[11]).toBe("Career detail 12");
   });
 
   test("falls back to selected CV chunks when the question shares no keywords", () => {

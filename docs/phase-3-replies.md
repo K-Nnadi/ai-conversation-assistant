@@ -19,11 +19,11 @@ Deepgram or Windows speech can still transcribe without OpenAI. Generated replie
 
 Without a knowledge base, replies must not pretend to know a CV or other private facts. They give general talking points and say when a personal fact is unknown.
 
-When a CV or other source is selected and indexed, replies can use that material. Retrieval prefers chunks that share keywords with the question. If none match, the opening chunks of the selected sources are still sent, so a question such as "Tell me about yourself" can use the CV.
+When a CV or other source is selected and indexed, replies can use that material. Retrieval prefers chunks that share keywords with the question, then fills the remaining slots from the other selected chunks so a detailed answer can use more of the CV and knowledge base. If none match, the opening chunks of the selected sources are still sent, so a question such as "Tell me about yourself" can use the CV.
 
 Interview and permitted-live-assistance sessions also send the selected field and role. Those replies stay tailored to that field and role, and specific enough to say out loud rather than a vague summary. A nurse interview should sound like nursing, not software.
 
-The live overlay has a reply-style control: **Talking points** or **Full response**. Talking points ask for 3 to 5 glanceable bullets. A full response asks for readable prose. The choice is saved on this machine and sent to the session, so the next generated reply follows it. Switching the control does not rewrite an answer that was already generated. The mobile companion shows the answer in the style the desktop produced, and its control asks the session to use that style for later replies.
+The live overlay has a reply-style control: **Talking points** or **Full response**. Both styles ask for enough detail to speak for about 30 seconds to 2 minutes, using concrete experience from the selected session materials. Talking points ask for 4 to 6 bullets, each two or three sentences. A full response asks for three to five paragraphs of spoken prose. Replies must not invent metrics or present planned work as completed experience. The choice is saved on this machine and sent to the session, so the next generated reply follows it. Switching the control does not rewrite an answer that was already generated. The mobile companion shows the answer in the style the desktop produced, and its control asks the session to use that style for later replies.
 
 ## History and usage
 

@@ -654,8 +654,9 @@ export function App() {
                       ))}
                     </div>
                     <p className="empty-line">
-                      New replies use this style. Talking points stay glanceable.
-                      A full response is written prose.
+                      New replies use this style. Both styles are detailed enough
+                      to speak for about 30 seconds to 2 minutes. Talking points
+                      stay in bullets. A full response is written prose.
                     </p>
                   </section>
                   <section

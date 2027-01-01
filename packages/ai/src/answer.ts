@@ -20,6 +20,11 @@ const SYSTEM_PROMPT = [
   "When reference material was used, mention the source title.",
   "Never invent biographical details, employers, projects, credentials, or private history.",
   "Use specific facts from the reference material whenever they answer the question.",
+  "Prefer concrete experience from the selected materials: employer, role, project, responsibility, decision, and outcome when those facts are present.",
+  "Do not invent metrics, dates, team sizes, credentials, or outcomes.",
+  "Do not volunteer salary, compensation, or other private details unless the question asks for them.",
+  "Do not present planned work or learning interests as completed commercial experience.",
+  "Write enough detail that the user can speak the reply for about 30 seconds to 2 minutes. Do not stop at a short summary.",
 ].join(" ");
 
 export function buildSystemPrompt(options: AnswerGenerateOptions): string {
@@ -34,7 +39,9 @@ export function buildSystemPrompt(options: AnswerGenerateOptions): string {
         "Write a first-person spoken answer the candidate can read and say out loud.",
         "Make it specific: name relevant employers, duties, projects, outcomes, and years from the reference material.",
         "Tailor the emphasis to the target role and field.",
-        "Write one or two short paragraphs in complete sentences.",
+        "Write three to five short paragraphs in complete sentences.",
+        "Cover the relevant experience, what the candidate personally did, the decisions or trade-offs, and the outcome when the reference material supports it.",
+        "The answer should take about 30 seconds to 2 minutes to say.",
         "Do not use a bullet list or numbered list.",
       ].join(" ");
     }
@@ -45,23 +52,27 @@ export function buildSystemPrompt(options: AnswerGenerateOptions): string {
       "Write first-person talking points the candidate can glance at and say out loud.",
       "Make them specific: name relevant employers, duties, projects, outcomes, and years from the reference material.",
       "Tailor the emphasis to the target role and field.",
-      "Use 3 to 5 points. Put each point on its own line, starting with '- '.",
-      "Each point should be one sentence. Do not write a long paragraph.",
+      "Use 4 to 6 points. Put each point on its own line, starting with '- '.",
+      "Each point should be two or three sentences the candidate can say, with a concrete example from the reference material when one is available.",
+      "Together the points should take about 30 seconds to 2 minutes to say.",
     ].join(" ");
   }
   if (fullResponse) {
     return [
       SYSTEM_PROMPT,
-      "Write a concise spoken reply in complete sentences the user can say.",
-      "Keep it to one or two short paragraphs.",
+      "Write a spoken reply in complete sentences the user can say.",
+      "Write three to five short paragraphs.",
+      "Cover the relevant experience, what the user did, and the outcome when the reference material supports it.",
+      "The reply should take about 30 seconds to 2 minutes to say.",
       "Do not use a bullet list or numbered list.",
     ].join(" ");
   }
   return [
     SYSTEM_PROMPT,
-    "Give short talking points the user can glance at and say.",
-    "Use 3 to 5 points. Put each point on its own line, starting with '- '.",
-    "Each point should be one concrete sentence.",
+    "Give detailed talking points the user can glance at and say.",
+    "Use 4 to 6 points. Put each point on its own line, starting with '- '.",
+    "Each point should be two or three concrete sentences, grounded in the reference material when it is available.",
+    "Together the points should take about 30 seconds to 2 minutes to say.",
   ].join(" ");
 }
 
@@ -72,11 +83,11 @@ function isInterviewAnswer(options: AnswerGenerateOptions): boolean {
   );
 }
 
-function answerTokenLimit(options: AnswerGenerateOptions): number {
+export function answerTokenLimit(options: AnswerGenerateOptions): number {
   if (options.answerStyle === "full_response") {
-    return isInterviewAnswer(options) ? 900 : 500;
+    return 1400;
   }
-  return isInterviewAnswer(options) ? 700 : 350;
+  return 1100;
 }
 
 export class OpenAiAnswerProvider implements AnswerProvider {
@@ -198,7 +209,7 @@ export function buildUserPrompt(options: AnswerGenerateOptions): string {
     context.length > 0
       ? `Recent transcript:\n${context.map((line) => `- ${line}`).join("\n")}\n\n`
       : "";
-  const knowledgeLimit = isInterviewAnswer(options) ? 8 : 6;
+  const knowledgeLimit = 12;
   const hits = (options.knowledgeHits ?? []).slice(0, knowledgeLimit);
   const knowledge = (options.knowledgeContext ?? [])
     .map((chunk) => chunk.trim())
