@@ -299,7 +299,7 @@ describe("session hub", () => {
     expect(answers.calls).toBe(0);
   });
 
-  test("persists completed answers only when history is saved", async () => {
+  test("persists live session events and discards them when history is not saved", async () => {
     const saveStore = new RecordingDataSource();
     const transcription = new FakeProvider();
     transcription.finalText = "How do you handle retries?";
@@ -347,17 +347,12 @@ describe("session hub", () => {
       Buffer.from(new Uint8Array(3200)).toString("base64"),
     );
     await waitFor(() =>
-      discardHub
-        .replay(discarded.id, "user_1", 0)
-        .some((event) => event.payload.type === "answer.completed"),
-    );
-    expect(
       discardStore.statements.some(
         (statement) =>
           statement.sql.includes("INSERT INTO session_events") &&
           String(statement.params[3]) === "answer.completed",
       ),
-    ).toBe(false);
+    );
     await discardHub.end(discarded.id, "user_1", false);
     expect(
       discardStore.statements.some((statement) =>
@@ -503,6 +498,106 @@ describe("session hub", () => {
     expect(drafts[0]?.config.knowledgeSourceIds).toEqual([1]);
     expect(drafts[0]?.status).toBe("idle");
     expect(hub.listDrafts("user_2")).toEqual([]);
+  });
+
+  test("restores an active session after an API restart so realtime auth can succeed", async () => {
+    const dataSource = {
+      async query(sql: string, params?: unknown[]) {
+        if (sql.includes("FROM sessions")) {
+          return [
+            {
+              id: 9,
+              user_id: 1,
+              auth_subject: "user_1",
+              mode: "meeting",
+              history: "discard",
+              name: "Live restart",
+              description: "",
+              source_language: "auto",
+              reading_language: "en",
+              answer_language: "en",
+              translation_mode: "off",
+              knowledge_source_ids: [],
+              record_audio: false,
+              proceed_without_failed: false,
+              proceed_without_context: true,
+              audio_device_id: null,
+              capture_consent: {
+                systemAudio: true,
+                microphone: false,
+                acknowledgedAt: "2026-12-31T00:00:00.000Z",
+              },
+              lifecycle: "active",
+              status: "capturing",
+              started_at: "2026-12-31T00:01:00.000Z",
+              created_at: "2026-12-31T00:00:00.000Z",
+            },
+          ];
+        }
+        if (sql.includes("FROM session_events") && params?.[0] === 9) {
+          return [
+            {
+              event_id: "evt_started",
+              sequence: 1,
+              payload: {
+                type: "session.started",
+                mode: "meeting",
+                status: "capturing",
+              },
+              server_timestamp: "2026-12-31T00:01:00.000Z",
+            },
+            {
+              event_id: "evt_final",
+              sequence: 2,
+              payload: {
+                type: "transcript.final",
+                segmentId: "seg_live",
+                text: "final words",
+                startedAtMs: 0,
+                endedAtMs: 100,
+              },
+              server_timestamp: "2026-12-31T00:01:01.000Z",
+            },
+          ];
+        }
+        if (sql.includes("FROM usage_records")) {
+          return [
+            {
+              audio_ms: 1200,
+              transcription_units: 2,
+              answer_tokens: 0,
+              entitlement_ms: 1200,
+            },
+          ];
+        }
+        return [];
+      },
+    };
+    const hub = new SessionHub(
+      dataSource as unknown as DataSource,
+      () => new FakeProvider(),
+      () => null,
+    );
+    await hub.hydrateDrafts();
+    const live = hub.getSession(9, "user_1");
+    expect(live.status).toBe("capturing");
+    expect(live.lifecycle).toBe("active");
+    expect(live.audioMs).toBe(1200);
+    expect(hub.listDrafts("user_1")).toEqual([]);
+    expect(hub.replay(9, "user_1", 0).map((event) => event.sequence)).toEqual([
+      1, 2,
+    ]);
+    await hub.ingestAudio(
+      9,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    const replayed = hub.replay(9, "user_1", 2);
+    expect(replayed.some((event) => event.payload.type === "transcript.final")).toBe(
+      true,
+    );
+    expect(replayed.every((event) => event.sequence > 2)).toBe(true);
   });
 
   test("lists only the signed-in user's live sessions", async () => {

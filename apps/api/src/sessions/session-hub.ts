@@ -9,6 +9,7 @@ import {
   type TranscriptionSession,
 } from "@conversation-assistant/ai";
 import {
+  sessionEventEnvelopeSchema,
   shouldPersistEvent,
   type SessionEventEnvelope,
   type SessionEventPayload,
@@ -20,6 +21,7 @@ import {
   resolveSessionName,
   sessionConfigSchema,
   sessionDraftPatchSchema,
+  sessionStatusSchema,
   TRANSCRIPT_SAMPLE_RATE,
   transitionSession,
   type SessionConfig,
@@ -234,7 +236,7 @@ export class SessionHub {
       `SELECT s.*, u.auth_subject
          FROM sessions s
          JOIN users u ON u.id = s.user_id
-        WHERE s.lifecycle IN ('draft', 'ready')
+        WHERE s.lifecycle IN ('draft', 'ready', 'active', 'paused')
           AND s.ended_at IS NULL
           AND s.deleted_at IS NULL`,
     )) as Array<Record<string, unknown>>;
@@ -261,14 +263,16 @@ export class SessionHub {
           audioDeviceId: (row.audio_device_id as string | null) ?? undefined,
           captureConsent: parseJsonValue(row.capture_consent) ?? undefined,
         });
+        const lifecycle = (row.lifecycle as SessionLifecycle) ?? "draft";
+        const restoredStatus = restoreLiveStatus(row.status, lifecycle);
         const session: RuntimeSession = {
           id,
           userId: String(row.auth_subject ?? row.user_id),
-          status: "idle",
-          lifecycle: (row.lifecycle as SessionLifecycle) ?? "draft",
+          status: restoredStatus,
+          lifecycle,
           config,
           createdAt: new Date(String(row.created_at)).toISOString(),
-          startedAt: null,
+          startedAt: row.started_at ? new Date(String(row.started_at)) : null,
           endedAt: null,
           audioMs: 0,
           transcriptionUnits: 0,
@@ -286,9 +290,18 @@ export class SessionHub {
           recordedChunks: [],
           recordedBytes: 0,
         };
+        await this.restoreSessionRuntime(session);
         this.sessions.set(id, session);
+        if (session.status === "capturing") {
+          try {
+            await this.ensureTranscription(session);
+          } catch {
+            // Keep the live session so the overlay can reconnect; ingest will
+            // surface a provider error if transcription is still unavailable.
+          }
+        }
       } catch {
-        // Skip a draft row that cannot be restored rather than blocking API start.
+        // Skip a row that cannot be restored rather than blocking API start.
       }
     }
   }
@@ -438,6 +451,7 @@ export class SessionHub {
     await this.entitlements.assertCanStart(session.userId);
     session.status = transitionSession(session.status, "capturing");
     session.lifecycle = "active";
+    await this.ensureTranscription(session);
     this.publish(session, { type: "session.resumed", status: "capturing" });
     await this.persistSession(session);
     return this.publicSession(session);
@@ -787,7 +801,7 @@ export class SessionHub {
     for (const listener of session.listeners) {
       listener(event);
     }
-    if (session.config.history === "save" && shouldPersistEvent(payload.type)) {
+    if (this.dataSource && shouldPersistEvent(payload.type)) {
       void this.persistEvent(session, event);
     }
   }
@@ -933,6 +947,59 @@ export class SessionHub {
       return;
     }
     await persistEvent(this.dataSource, event);
+  }
+
+  private async restoreSessionRuntime(session: RuntimeSession): Promise<void> {
+    if (!this.dataSource) {
+      return;
+    }
+    const eventRows = (await this.dataSource.query(
+      `SELECT event_id, sequence, payload, server_timestamp
+         FROM session_events
+        WHERE session_id = $1
+          AND deleted_at IS NULL
+        ORDER BY sequence ASC`,
+      [session.id],
+    )) as Array<Record<string, unknown>>;
+    const restored: SessionEventEnvelope[] = [];
+    for (const row of eventRows) {
+      const parsed = sessionEventEnvelopeSchema.safeParse({
+        sessionId: session.id,
+        eventId: String(row.event_id),
+        sequence: Number(row.sequence),
+        serverTimestamp: new Date(String(row.server_timestamp)).toISOString(),
+        payload:
+          typeof row.payload === "string"
+            ? JSON.parse(row.payload)
+            : row.payload,
+      });
+      if (parsed.success) {
+        restored.push(parsed.data);
+      }
+    }
+    session.log.restore(restored);
+    for (const event of restored) {
+      if (event.payload.type === "transcript.final") {
+        this.rememberFinal(session, event.payload.text);
+      }
+    }
+
+    const usageRows = (await this.dataSource.query(
+      `SELECT audio_ms, transcription_units, answer_tokens, entitlement_ms
+         FROM usage_records
+        WHERE session_id = $1
+          AND deleted_at IS NULL
+        LIMIT 1`,
+      [session.id],
+    )) as Array<Record<string, unknown>>;
+    const usage = usageRows[0];
+    if (usage) {
+      session.audioMs = Number(usage.audio_ms ?? 0);
+      session.transcriptionUnits = Number(usage.transcription_units ?? 0);
+      session.answerTokens = Number(usage.answer_tokens ?? 0);
+      session.entitlementMs = Number(usage.entitlement_ms ?? 0);
+      session.lastUsageEmitMs = session.audioMs;
+    }
   }
 
   private async persistUsage(session: RuntimeSession): Promise<void> {
@@ -1084,4 +1151,18 @@ function parseIdList(value: unknown): number[] {
   return Array.isArray(parsed)
     ? parsed.map((entry) => Number(entry)).filter((entry) => Number.isInteger(entry) && entry > 0)
     : [];
+}
+
+function restoreLiveStatus(
+  rawStatus: unknown,
+  lifecycle: SessionLifecycle,
+): SessionStatus {
+  const parsed = sessionStatusSchema.safeParse(rawStatus);
+  if (lifecycle === "paused") {
+    return "paused";
+  }
+  if (lifecycle === "active") {
+    return parsed.success && parsed.data === "paused" ? "paused" : "capturing";
+  }
+  return "idle";
 }

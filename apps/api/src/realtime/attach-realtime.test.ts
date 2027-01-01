@@ -50,6 +50,22 @@ describe("realtime attach auth", () => {
     socket.close();
   });
 
+  test("closes 4401 when the session is missing from memory", async () => {
+    const hub = new SessionHub(null);
+    const port = await listen(hub);
+    const token = issueDevToken(
+      { id: "dev-user", displayName: "Dev" },
+      AUTH_SECRET,
+    );
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${port}/v1/realtime?sessionId=9&lastAcknowledgedSequence=0`,
+    );
+    await waitForOpen(socket);
+    socket.send(JSON.stringify({ type: "auth", token }));
+    const closeCode = await waitForClose(socket);
+    expect(closeCode).toBe(4401);
+  });
+
   test("rejects a query-string token and a missing auth message", async () => {
     const hub = new SessionHub(null);
     const created = await hub.createSession("dev-user", "Dev", sessionConfig);

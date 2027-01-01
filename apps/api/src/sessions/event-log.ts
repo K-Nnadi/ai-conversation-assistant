@@ -49,6 +49,17 @@ export class SessionEventLog {
     return this.sequence;
   }
 
+  restore(events: SessionEventEnvelope[]): void {
+    this.events.length = 0;
+    this.sequence = 0;
+    for (const event of events) {
+      this.events.push(event);
+      if (event.sequence > this.sequence) {
+        this.sequence = event.sequence;
+      }
+    }
+  }
+
   durableEvents(): SessionEventEnvelope[] {
     return this.events.filter((event) => shouldPersistEvent(event.payload.type));
   }
