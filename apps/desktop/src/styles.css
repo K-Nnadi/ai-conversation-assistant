@@ -394,6 +394,30 @@ body {
   overflow: auto;
 }
 
+.start-materials-content {
+  width: min(92vw, 420px);
+  max-width: min(92vw, 420px);
+  max-height: calc(100vh - 24px);
+  background: rgba(28, 28, 30, 0.96);
+}
+
+.start-materials-body {
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+}
+
+.start-materials-list {
+  max-height: 220px;
+  overflow: auto;
+}
+
+.start-materials-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .drop-zone {
   position: relative;
   display: flex;

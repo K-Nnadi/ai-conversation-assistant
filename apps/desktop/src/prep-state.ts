@@ -1,4 +1,8 @@
 import type { SessionMode } from "@conversation-assistant/shared";
+import {
+  normalizeDefaultSourceIds,
+  normalizeSourceIds,
+} from "./default-sources";
 
 export interface PrepState {
   draftId: number | null;
@@ -10,6 +14,7 @@ export interface PrepState {
   answerLanguage: string;
   translationMode: "off" | "questions" | "full";
   selectedSourceIds: number[];
+  defaultSourceIds: number[];
   recordAudio: boolean;
   saveHistory: boolean;
   proceedWithoutFailedSources: boolean;
@@ -28,6 +33,7 @@ export const emptyPrepState: PrepState = {
   answerLanguage: "en",
   translationMode: "off",
   selectedSourceIds: [],
+  defaultSourceIds: [],
   recordAudio: false,
   saveHistory: false,
   proceedWithoutFailedSources: false,
@@ -56,11 +62,8 @@ export function loadPrepState(): PrepState {
       answerLanguage:
         typeof parsed.answerLanguage === "string" ? parsed.answerLanguage : "en",
       translationMode: parsed.translationMode ?? "off",
-      selectedSourceIds: Array.isArray(parsed.selectedSourceIds)
-        ? parsed.selectedSourceIds.filter(
-            (id) => typeof id === "number" && Number.isInteger(id),
-          )
-        : [],
+      selectedSourceIds: normalizeSourceIds(parsed.selectedSourceIds),
+      defaultSourceIds: normalizeDefaultSourceIds(parsed.defaultSourceIds),
       recordAudio: parsed.recordAudio === true,
       saveHistory: parsed.saveHistory === true,
       proceedWithoutFailedSources: parsed.proceedWithoutFailedSources === true,

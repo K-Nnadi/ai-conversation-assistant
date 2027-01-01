@@ -36,6 +36,7 @@ import {
 } from "./attachment-drop";
 import type { PrepState } from "./prep-state";
 import type { DraftSession } from "./api";
+import { toggleDefaultSource } from "./default-sources";
 
 let pendingDraftCreate: Promise<DraftSession> | null = null;
 
@@ -586,7 +587,8 @@ export function PreparePanel({
             </Text>
             <Text size="xs" c="dimmed" mt={4}>
               Indexed uploads stay available for later sessions. Use one here
-              without uploading it again.
+              without uploading it again. You can keep up to 3 default resources
+              for the Start prompt.
             </Text>
             {library.filter(
               (source) =>
@@ -631,6 +633,29 @@ export function PreparePanel({
                     >
                       Use in this session
                     </Button>
+                    <Button
+                      mt="xs"
+                      ml="xs"
+                      radius="xl"
+                      variant={prep.defaultSourceIds.includes(source.id) ? "filled" : "light"}
+                      disabled={disabled || busy}
+                      aria-label={
+                        prep.defaultSourceIds.includes(source.id)
+                          ? `Remove default resource ${source.title}`
+                          : `Make default resource ${source.title}`
+                      }
+                      onClick={() => {
+                        const next = toggleDefaultSource(prep.defaultSourceIds, source.id);
+                        if (next.error) {
+                          setError(next.error);
+                          setNotice(null);
+                          return;
+                        }
+                        onChange({ ...prep, defaultSourceIds: next.ids });
+                      }}
+                    >
+                      {prep.defaultSourceIds.includes(source.id) ? "Default" : "Make default"}
+                    </Button>
                   </div>
                 ))
             )}
@@ -640,6 +665,9 @@ export function PreparePanel({
 
       <div className="ios-section">
         <div className="section-label">Session sources</div>
+        <Text size="xs" c="dimmed" mb={6}>
+          {prep.defaultSourceIds.length} of 3 default resources selected.
+        </Text>
         <div className="grouped">
           {sessionSources.length === 0 ? (
             <div className="grouped-row">
@@ -698,6 +726,29 @@ export function PreparePanel({
                       : source.status === "processing"
                         ? "Indexing…"
                         : "Process and index"}
+                </Button>
+                <Button
+                  mt="xs"
+                  ml="xs"
+                  radius="xl"
+                  variant={prep.defaultSourceIds.includes(source.id) ? "filled" : "light"}
+                  disabled={disabled || busy}
+                  aria-label={
+                    prep.defaultSourceIds.includes(source.id)
+                      ? `Remove default resource ${source.title}`
+                      : `Make default resource ${source.title}`
+                  }
+                  onClick={() => {
+                    const next = toggleDefaultSource(prep.defaultSourceIds, source.id);
+                    if (next.error) {
+                      setError(next.error);
+                      setNotice(null);
+                      return;
+                    }
+                    onChange({ ...prep, defaultSourceIds: next.ids });
+                  }}
+                >
+                  {prep.defaultSourceIds.includes(source.id) ? "Default" : "Make default"}
                 </Button>
                 <Button
                   mt="xs"

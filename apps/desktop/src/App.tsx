@@ -33,6 +33,7 @@ import { attachSessionSource, createDraft, updateDraft } from "./api";
 import { HistoryPanel } from "./HistoryPanel";
 import { PreparePanel } from "./PreparePanel";
 import { loadPrepState, savePrepState, type PrepState } from "./prep-state";
+import { StartMaterialsPrompt } from "./StartMaterialsPrompt";
 import { SessionClient } from "./session-client";
 import { logDesktopError } from "./session-log";
 import { SettingsPanel } from "./SettingsPanel";
@@ -97,10 +98,18 @@ export function App() {
   const [entitlement, setEntitlement] = useState<EntitlementSnapshot | null>(null);
   const [billingError, setBillingError] = useState<string | null>(null);
   const [view, setView] = useState<"live" | "prepare" | "history">("live");
+  const [materialsOpen, setMaterialsOpen] = useState(false);
   const [prep, setPrep] = useState<PrepState>(() => loadPrepState());
+  const prepRef = useRef(prep);
+  prepRef.current = prep;
   const saveHistory = prep.saveHistory;
   const clientRef = useRef<SessionClient | null>(null);
   const pumpRef = useRef<number | null>(null);
+
+  function updatePrep(next: PrepState) {
+    prepRef.current = next;
+    setPrep(next);
+  }
 
   async function refreshEntitlement() {
     try {
@@ -191,8 +200,9 @@ export function App() {
     }
   }
 
-  async function handleStart() {
+  async function handleStart(sourceIds = prepRef.current.selectedSourceIds) {
     await run(async () => {
+      const currentPrep = prepRef.current;
       setTranscript(resetTranscriptState());
       setSessionError(null);
       const client = new SessionClient(
@@ -203,43 +213,44 @@ export function App() {
       );
       clientRef.current = client;
       const draftBody = {
-        mode: prep.mode,
-        history: prep.saveHistory ? "save" : "discard",
-        name: prep.name,
-        description: prep.description,
-        sourceLanguage: prep.sourceLanguage,
-        readingLanguage: prep.readingLanguage,
-        answerLanguage: prep.answerLanguage,
-        translationMode: prep.translationMode,
-        recordAudio: prep.recordAudio,
-        proceedWithoutFailedSources: prep.proceedWithoutFailedSources,
-        proceedWithoutContext: prep.proceedWithoutContext,
+        mode: currentPrep.mode,
+        history: currentPrep.saveHistory ? "save" : "discard",
+        name: currentPrep.name,
+        description: currentPrep.description,
+        sourceLanguage: currentPrep.sourceLanguage,
+        readingLanguage: currentPrep.readingLanguage,
+        answerLanguage: currentPrep.answerLanguage,
+        translationMode: currentPrep.translationMode,
+        recordAudio: currentPrep.recordAudio,
+        proceedWithoutFailedSources: currentPrep.proceedWithoutFailedSources,
+        proceedWithoutContext: currentPrep.proceedWithoutContext,
         audioDeviceId: deviceId,
-        knowledgeSourceIds: prep.selectedSourceIds,
+        knowledgeSourceIds: sourceIds,
       };
       let draft;
       try {
-        draft = prep.draftId
-          ? await updateDraft(prep.draftId, draftBody)
+        draft = currentPrep.draftId
+          ? await updateDraft(currentPrep.draftId, draftBody)
           : await createDraft(draftBody);
       } catch (error) {
         logDesktopError("draft update failed; creating a new draft", {
-          draftId: prep.draftId,
+          draftId: currentPrep.draftId,
           error,
         });
         draft = await createDraft(draftBody);
       }
-      for (const sourceId of prep.selectedSourceIds) {
+      for (const sourceId of sourceIds) {
         if (!draft.config.knowledgeSourceIds.includes(sourceId)) {
           draft = await attachSessionSource(draft.id, { sourceId });
         }
       }
-      setPrep({
-        ...prep,
+      updatePrep({
+        ...currentPrep,
         draftId: draft.id,
         name: draft.config.name,
         selectedSourceIds: draft.config.knowledgeSourceIds,
       });
+      setMaterialsOpen(false);
       await client.startExisting(draft.id, {
         captureConsent: {
           systemAudio: true,
@@ -247,8 +258,8 @@ export function App() {
           acknowledgedAt: new Date().toISOString(),
         },
         audioDeviceId: deviceId,
-        proceedWithoutFailedSources: prep.proceedWithoutFailedSources,
-        proceedWithoutContext: prep.proceedWithoutContext,
+        proceedWithoutFailedSources: currentPrep.proceedWithoutFailedSources,
+        proceedWithoutContext: currentPrep.proceedWithoutContext,
       });
       setSnapshot(await startCapture(deviceId ?? undefined));
       startPump();
@@ -276,7 +287,7 @@ export function App() {
       await clientRef.current?.end(saveHistory);
       clientRef.current = null;
       setLinkStatus("offline");
-      setPrep((current) => ({ ...current, draftId: null }));
+      updatePrep({ ...prepRef.current, draftId: null });
       await refreshEntitlement();
     });
   }
@@ -481,15 +492,16 @@ export function App() {
             prep={prep}
             disabled={active}
             audioReady={devices.length > 0 && Boolean(deviceId)}
-            onChange={setPrep}
+            onChange={updatePrep}
           />
         ) : view === "history" ? (
           <HistoryPanel />
         ) : (
           <div className="ios-scroll">
             <Text className="footnote" mb="sm">
-              Capture starts after you confirm permission and press Start. Audio
-              is streamed for transcription. Raw audio is kept only if you enable
+              Capture starts after you confirm permission and press Start. Start
+              asks whether any material can assist this session. Audio is
+              streamed for transcription. Raw audio is kept only if you enable
               recording.
             </Text>
 
@@ -724,7 +736,7 @@ export function App() {
                     label="Save transcript history"
                     checked={saveHistory}
                     onChange={(event) =>
-                      setPrep({ ...prep, saveHistory: event.currentTarget.checked })
+                      updatePrep({ ...prep, saveHistory: event.currentTarget.checked })
                     }
                     disabled={active}
                   />
@@ -734,7 +746,7 @@ export function App() {
                     label="Keep a recording of this session"
                     checked={prep.recordAudio}
                     onChange={(event) =>
-                      setPrep({ ...prep, recordAudio: event.currentTarget.checked })
+                      updatePrep({ ...prep, recordAudio: event.currentTarget.checked })
                     }
                     disabled={active}
                   />
@@ -825,7 +837,7 @@ export function App() {
             <div className="ios-actions">
               <Button
                 onClick={() => {
-                  void handleStart();
+                  setMaterialsOpen(true);
                 }}
                 disabled={!consent || busy || capturing || paused || devices.length === 0}
                 aria-describedby={
@@ -869,6 +881,16 @@ export function App() {
             </div>
           </div>
         )}
+        <StartMaterialsPrompt
+          opened={materialsOpen}
+          prep={prep}
+          busy={busy}
+          onPrepChange={updatePrep}
+          onCancel={() => setMaterialsOpen(false)}
+          onConfirm={async (selectedSourceIds) => {
+            await handleStart(selectedSourceIds);
+          }}
+        />
       </div>
     </div>
   );
