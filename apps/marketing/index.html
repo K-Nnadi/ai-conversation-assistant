@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Conversation Assistant</title>
+    <meta
+      name="description"
+      content="Conversation Assistant is a Windows desktop overlay with live transcription, question detection, talking points or a full response, uploaded sources, session history, and a mobile companion."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:title" content="Conversation Assistant" />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=Outfit:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="wrap header-row">
+        <div class="header-bar">
+          <a class="brand" href="#top">
+            <span class="brand-mark" aria-hidden="true"></span>
+            Conversation Assistant
+          </a>
+          <button
+            class="nav-toggle"
+            type="button"
+            data-nav-toggle
+            aria-expanded="false"
+            aria-controls="site-nav"
+          >
+            Menu
+          </button>
+        </div>
+        <nav class="site-nav" id="site-nav" data-nav>
+          <a href="#how-it-works">How it works</a>
+          <a href="#features">Features</a>
+          <a href="#companion">Companion</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">FAQ</a>
+          <button class="theme-toggle" type="button" data-theme-toggle>
+            Light
+          </button>
+          <a class="btn btn-small" href="#get-started">Get started</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero wrap" id="top">
+        <div class="hero-copy">
+          <p class="eyebrow">Windows overlay · mobile companion</p>
+          <h1>Keep the conversation in view, with notes drawn from your own files.</h1>
+          <p class="lede">
+            Conversation Assistant sits beside a call you have permission to
+            support. It transcribes live speech, spots the question, and shows
+            talking points or a full response grounded in the materials you
+            uploaded.
+          </p>
+          <div class="hero-actions">
+            <a class="btn" href="#how-it-works">See how it works</a>
+            <a class="btn btn-ghost" href="#pricing">View plans</a>
+          </div>
+          <ul class="hero-points">
+            <li>Capture starts only after you confirm permission and press Start.</li>
+            <li>The phone follows the desktop session. It does not use the microphone.</li>
+            <li>Dark mode with mint accents, plus a light theme.</li>
+          </ul>
+        </div>
+
+        <div class="hero-stage" aria-hidden="true">
+          <article class="overlay-mock">
+            <header>
+              <div>
+                <strong>Assistant</strong>
+                <span>Live conversation</span>
+              </div>
+              <em>Listening</em>
+            </header>
+            <p class="mock-label">Detected question</p>
+            <p class="mock-question">How do we stop two workers taking the same job?</p>
+            <p class="mock-label">Suggested talking points</p>
+            <ul>
+              <li>Claim the row in one transaction before work starts.</li>
+              <li>Use an idempotency key so a retry cannot run twice.</li>
+              <li>Keep the unique constraint as the last line of defence.</li>
+            </ul>
+            <p class="mock-source">Source: architecture-notes.md</p>
+          </article>
+          <article class="phone-mock">
+            <header>Companion</header>
+            <p class="mock-label">Same session</p>
+            <p>How do we stop two workers taking the same job?</p>
+            <p class="phone-answer">Claim first, then process. Retry with the same key.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section wrap" id="how-it-works">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2>Prepare, start on the desktop, then follow along.</h2>
+          <p>
+            The overlay never captures on launch. You name the session, choose
+            the mode, attach materials if you want them, and start only when
+            everyone involved has agreed.
+          </p>
+        </div>
+        <ol class="steps">
+          <li>
+            <span>1</span>
+            <h3>Prepare the session</h3>
+            <p>
+              Save a draft with a name, mode, and optional description. Drop in
+              a PDF, Word, Markdown, or text file, or add a reference URL.
+              Preparation never starts audio capture.
+            </p>
+          </li>
+          <li>
+            <span>2</span>
+            <h3>Start the Windows overlay</h3>
+            <p>
+              Confirm permission, choose an output device, then press Start.
+              Interview and permitted-live-assistance sessions also ask for a
+              field and role.
+            </p>
+          </li>
+          <li>
+            <span>3</span>
+            <h3>Read the live reply</h3>
+            <p>
+              Speech is transcribed as it arrives. When a question is detected,
+              the overlay shows talking points or a full response. Tap Reply if
+              auto-detect misses the question.
+            </p>
+          </li>
+          <li>
+            <span>4</span>
+            <h3>Follow on the phone, then review</h3>
+            <p>
+              Sign in on the mobile companion and open the active desktop
+              session. After you stop, search history for the transcript,
+              questions, answers, and source references.
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="section wrap" id="features">
+        <div class="section-head">
+          <p class="eyebrow">Features</p>
+          <h2>Built around a live session, not a blank chat box.</h2>
+        </div>
+        <div class="feature-grid">
+          <article>
+            <h3>Live transcription</h3>
+            <p>
+              Captured audio streams to the API for transcription. Pause freezes
+              the transcript. Raw audio is kept only if you enable recording for
+              that session.
+            </p>
+          </article>
+          <article>
+            <h3>Question detection</h3>
+            <p>
+              Final transcript lines are checked for questions. If a line is
+              missed, Reply asks for a suggestion from the latest transcript.
+            </p>
+          </article>
+          <article>
+            <h3>Talking points or a full response</h3>
+            <p>
+              Choose short bullets or spoken prose. Switching style on a live
+              answer generates the other version and keeps both for that
+              question.
+            </p>
+          </article>
+          <article>
+            <h3>Sources from your materials</h3>
+            <p>
+              Replies can use the files selected for the session. Each source
+              is shown once. If a personal fact is not in those materials, the
+              reply says so instead of inventing it.
+            </p>
+          </article>
+          <article>
+            <h3>Preparation and history</h3>
+            <p>
+              Draft a session before the call. Later, search saved sessions by
+              name, transcript, or question, then export, rename, or delete
+              them.
+            </p>
+          </article>
+          <article>
+            <h3>Allowance in the overlay</h3>
+            <p>
+              The overlay shows remaining assistance time. Session pass and Pro
+              checkout open from the overlay through Stripe on the API.
+            </p>
+          </article>
+        </div>
+
+        <div class="reply-demo" data-reply-demo>
+          <div>
+            <p class="eyebrow">Reply style</p>
+            <h3>Same question, two ways to read the answer.</h3>
+            <p>
+              Talking points stay as short bullets. A full response is written
+              as spoken prose. Both styles aim for enough detail to say out
+              loud.
+            </p>
+            <div class="style-switch" role="group" aria-label="Reply style">
+              <button type="button" class="is-active" data-style="talking" aria-pressed="true">
+                Talking points
+              </button>
+              <button type="button" data-style="full" aria-pressed="false">
+                Full response
+              </button>
+            </div>
+          </div>
+          <div class="reply-card">
+            <p class="mock-label">Detected question</p>
+            <p class="mock-question">Tell me about a project you owned end to end.</p>
+            <div data-style-panel="talking">
+              <ul>
+                <li>Name the project and the constraint that made it hard.</li>
+                <li>Say what you decided, and who you had to bring with you.</li>
+                <li>Close with the result you can actually evidence.</li>
+              </ul>
+            </div>
+            <div data-style-panel="full" hidden>
+              <p>
+                I owned the billing export rewrite from the first incident
+                review through launch. The constraint was a nightly job that
+                failed whenever two workers claimed the same batch. I moved
+                claiming into one transaction, added an idempotency key, and
+                kept the unique constraint as a backstop. After launch the
+                duplicate runs stopped, and finance could rerun a failed night
+                without cleaning rows by hand.
+              </p>
+            </div>
+            <p class="mock-source">Illustrative sample, not a customer session.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section wrap split" id="companion">
+        <div>
+          <p class="eyebrow">Desktop and phone</p>
+          <h2>The overlay captures. The phone follows.</h2>
+          <p>
+            The Windows desktop app is the capture client: always on top,
+            draggable, with adjustable opacity, light and dark themes, and
+            mint accents. The Expo companion signs in, finds your live
+            sessions, and shows the same question, answer, and transcript.
+          </p>
+          <ul class="plain-list">
+            <li>The phone does not listen, send audio, or hold provider keys.</li>
+            <li>If the socket drops, the companion reconnects and catches up.</li>
+            <li>You can prepare drafts and review history from the phone as well.</li>
+            <li>macOS capture is not in this release. The desktop build targets Windows.</li>
+          </ul>
+        </div>
+        <aside class="notice-card">
+          <h3>Use it where assistance is allowed</h3>
+          <p>
+            Capture is explicit, visible, and easy to stop. The overlay is a
+            normal window. It is not a way around screen sharing, recording
+            rules, or an assessment that forbids help.
+          </p>
+        </aside>
+      </section>
+
+      <section class="section wrap" id="pricing">
+        <div class="section-head">
+          <p class="eyebrow">Pricing</p>
+          <h2>Trial, a one-off pass, or Pro.</h2>
+          <p>
+            These figures come from the billing catalog in this repository.
+            Checkout is not available on this website. Paid access is granted
+            only after Stripe confirms payment in the desktop overlay.
+          </p>
+        </div>
+        <div class="price-grid">
+          <article>
+            <h3>Free trial</h3>
+            <p class="price">£0</p>
+            <p class="price-meta">15 minutes of assistance</p>
+            <ul>
+              <li>Every signed-in account starts here</li>
+              <li>Live overlay and companion on the same account</li>
+              <li>No paid plan without payment</li>
+            </ul>
+            <a class="btn btn-ghost" href="#get-started">How to start</a>
+          </article>
+          <article class="featured">
+            <h3>Single session pass</h3>
+            <p class="price">£7.99</p>
+            <p class="price-meta">One-off · 120 minutes</p>
+            <ul>
+              <li>For a short stretch of live sessions</li>
+              <li>Opened from Session pass in the overlay</li>
+              <li>Granted only after Stripe confirms payment</li>
+            </ul>
+            <a class="btn" href="#get-started">Buy from the overlay</a>
+          </article>
+          <article>
+            <h3>Pro</h3>
+            <p class="price">£19.99</p>
+            <p class="price-meta">Per month · 300 minutes</p>
+            <ul>
+              <li>Monthly allowance for ongoing use</li>
+              <li>Opened from Pro in the overlay</li>
+              <li>Premium is not part of this release</li>
+            </ul>
+            <a class="btn btn-ghost" href="#get-started">Subscribe in the overlay</a>
+          </article>
+        </div>
+        <p class="fine-print">
+          This marketing site cannot take payment, create an account, or show a
+          live checkout. If Stripe keys are missing on the API, checkout fails
+          with a clear error instead of unlocking paid access.
+        </p>
+      </section>
+
+      <section class="section wrap" id="faq">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2>Questions before you start a session.</h2>
+        </div>
+        <div class="faq-list">
+          <article data-faq>
+            <h3>
+              <button type="button" aria-expanded="false">
+                What does Conversation Assistant do?
+              </button>
+            </h3>
+            <div data-faq-panel hidden>
+              <p>
+                It is a real-time conversation companion. The Windows overlay
+                transcribes a session you start, detects questions, and
+                suggests talking points or a full response. A phone app can
+                follow that same session.
+              </p>
+            </div>
+          </article>
+          <article data-faq>
+            <h3>
+              <button type="button" aria-expanded="false">
+                Does it join Zoom, Meet, or Teams?
+              </button>
+            </h3>
+            <div data-faq-panel hidden>
+              <p>
+                No. It does not join the call as a bot. On Windows it can
+                capture system output audio after you choose a device and press
+                Start. You still need permission from the people in the
+                conversation, and you still need to follow the rules of that
+                meeting or assessment.
+              </p>
+            </div>
+          </article>
+          <article data-faq>
+            <h3>
+              <button type="button" aria-expanded="false">
+                Which files can I upload?
+              </button>
+            </h3>
+            <div data-faq-panel hidden>
+              <p>
+                PDF, Word, Markdown, and text files, plus reference URLs.
+                Uploaded files stay in your library after indexing so a later
+                session can reuse them. Up to three sources can be kept as
+                defaults.
+              </p>
+            </div>
+          </article>
+          <article data-faq>
+            <h3>
+              <button type="button" aria-expanded="false">
+                Is there a public download or web signup?
+              </button>
+            </h3>
+            <div data-faq-panel hidden>
+              <p>
+                Not yet. This repository has no published installer link, app
+                store listing, or public web signup. The desktop overlay and
+                mobile companion currently run from the project setup in the
+                README. This page does not invent a download URL.
+              </p>
+            </div>
+          </article>
+          <article data-faq>
+            <h3>
+              <button type="button" aria-expanded="false">
+                Does the phone listen to the call?
+              </button>
+            </h3>
+            <div data-faq-panel hidden>
+              <p>
+                No. The companion follows the desktop session over an
+                authenticated connection. It does not use the phone microphone
+                in this release.
+              </p>
+            </div>
+          </article>
+          <article data-faq>
+            <h3>
+              <button type="button" aria-expanded="false">
+                Is live translation available?
+              </button>
+            </h3>
+            <div data-faq-panel hidden>
+              <p>
+                Preparation can store a translation mode, and history can show
+                saved translations when they exist. The current preparation
+                screen says this pass stores the choice and does not translate.
+                Live translation is not offered as a working feature here.
+              </p>
+            </div>
+          </article>
+          <article data-faq>
+            <h3>
+              <button type="button" aria-expanded="false">
+                How much does it cost?
+              </button>
+            </h3>
+            <div data-faq-panel hidden>
+              <p>
+                The catalog in this repository is a 15-minute free trial, a
+                £7.99 one-off session pass for 120 minutes, and Pro at £19.99
+                per month for 300 minutes. Payment happens from the overlay,
+                not from this website.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section wrap cta-band" id="get-started">
+        <div>
+          <p class="eyebrow">Get started</p>
+          <h2>No public download is published yet.</h2>
+          <p>
+            There is no installer link, store listing, or web signup to send
+            you to. When a public build exists, this section should point at
+            that real URL. Until then, the product is run from this repository:
+            start the API, then the Windows overlay, then the mobile companion
+            if you want a second screen.
+          </p>
+        </div>
+        <div class="cta-actions">
+          <a class="btn" href="#pricing">Review the plans</a>
+          <a class="btn btn-ghost" href="#faq">Read the FAQ</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-row">
+        <p>Conversation Assistant</p>
+        <p>Marketing site for the product in this repository. No customer logos or testimonials are shown, because none are published.</p>
+      </div>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

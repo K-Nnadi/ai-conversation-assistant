@@ -58,6 +58,13 @@
         "vite": "^6.2.0",
       },
     },
+    "apps/marketing": {
+      "name": "@conversation-assistant/marketing",
+      "version": "0.1.0",
+      "devDependencies": {
+        "vite": "^6.2.0",
+      },
+    },
     "apps/mobile": {
       "name": "@conversation-assistant/mobile",
       "version": "0.1.0",
@@ -322,6 +329,8 @@
     "@conversation-assistant/config": ["@conversation-assistant/config@workspace:packages/config"],
 
     "@conversation-assistant/desktop": ["@conversation-assistant/desktop@workspace:apps/desktop"],
+
+    "@conversation-assistant/marketing": ["@conversation-assistant/marketing@workspace:apps/marketing"],
 
     "@conversation-assistant/mobile": ["@conversation-assistant/mobile@workspace:apps/mobile"],
 

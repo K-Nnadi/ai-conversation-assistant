@@ -47,6 +47,16 @@ See [docs/phase-2-transcription.md](docs/phase-2-transcription.md) for transcrip
 
 Billing uses a 15-minute free trial, a one-off session pass, and a Pro subscription. The overlay shows remaining allowance. Stripe secret keys and webhook secrets stay in environment variables on the API. If those keys are missing, checkout and webhook verification fail with a clear error instead of granting paid access. To test without Stripe, set `BILLING_TEST_USER_IDS=dev-user` on the API. See [docs/billing.md](docs/billing.md).
 
+## Marketing site
+
+The static marketing site lives in [`apps/marketing`](apps/marketing). It describes the desktop overlay, mobile companion, and billing catalog. It does not host checkout, signup, or a public download.
+
+```bash
+bun run --filter @conversation-assistant/marketing dev
+```
+
+Then open `http://127.0.0.1:4173`.
+
 ## Mobile companion
 
 The Expo app in `apps/mobile` follows a desktop session. It does not use the phone microphone. If Firebase credentials are not configured, sign in with the development account and the same user ID as the overlay (`dev-user`). See [docs/phase-m1-mobile-companion.md](docs/phase-m1-mobile-companion.md).
