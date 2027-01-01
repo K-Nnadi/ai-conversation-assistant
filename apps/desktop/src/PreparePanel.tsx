@@ -33,6 +33,7 @@ import {
   emptyDropError,
   isPointInRect,
   payloadFromBrowserFile,
+  isStartPromptDropActive,
   payloadFromDroppedPathFile,
   physicalToCssPoint,
   type AttachmentPayload,
@@ -163,6 +164,10 @@ export function PreparePanel({
     void getCurrentWebview()
       .onDragDropEvent((event) => {
         const payload = event.payload;
+        if (isStartPromptDropActive()) {
+          setDragOver(false);
+          return;
+        }
         if (payload.type === "leave") {
           setDragOver(false);
           return;
@@ -366,7 +371,7 @@ export function PreparePanel({
   function onHtmlDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragOver(false);
-    if (disabled || busy) {
+    if (disabled || busy || isStartPromptDropActive()) {
       return;
     }
     void attachBrowserFiles(Array.from(event.dataTransfer.files ?? []));

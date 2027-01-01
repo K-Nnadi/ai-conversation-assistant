@@ -466,6 +466,13 @@ body {
   margin-top: 12px;
 }
 
+.start-materials-drop-zone {
+  width: 100%;
+  min-height: 132px;
+  padding: 18px 14px;
+  box-sizing: border-box;
+}
+
 .drop-zone {
   position: relative;
   display: flex;

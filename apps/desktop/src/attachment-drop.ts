@@ -136,6 +136,31 @@ export function physicalToCssPoint(
   return { x: physicalX / scale, y: physicalY / scale };
 }
 
+export type NativeAttachmentDropOwner = "start-prompt" | "prepare" | "none";
+
+export function nativeAttachmentDropOwner(options: {
+  startPromptOpen: boolean;
+  prepareOpen: boolean;
+}): NativeAttachmentDropOwner {
+  if (options.startPromptOpen) {
+    return "start-prompt";
+  }
+  if (options.prepareOpen) {
+    return "prepare";
+  }
+  return "none";
+}
+
+let startPromptDropActive = false;
+
+export function setStartPromptDropActive(active: boolean): void {
+  startPromptDropActive = active;
+}
+
+export function isStartPromptDropActive(): boolean {
+  return startPromptDropActive;
+}
+
 function decodeBase64(contentBase64: string): Uint8Array {
   const normalized = contentBase64.includes(",")
     ? contentBase64.slice(contentBase64.indexOf(",") + 1)

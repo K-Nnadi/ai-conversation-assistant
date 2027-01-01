@@ -10,10 +10,13 @@ import {
   filenameFromPath,
   isAllowedAttachmentName,
   isPointInRect,
+  isStartPromptDropActive,
+  nativeAttachmentDropOwner,
   payloadFromBrowserFile,
   payloadFromBytes,
   payloadFromDroppedPathFile,
   physicalToCssPoint,
+  setStartPromptDropActive,
   unsupportedNameError,
 } from "./attachment-drop";
 
@@ -112,5 +115,29 @@ describe("attachment drop helpers", () => {
     expect(
       isPointInRect(10, 10, { left: 80, top: 40, right: 180, bottom: 90 }),
     ).toBe(false);
+  });
+
+  test("gives a native drop to the visible Start prompt", () => {
+    expect(
+      nativeAttachmentDropOwner({ startPromptOpen: true, prepareOpen: true }),
+    ).toBe("start-prompt");
+    expect(
+      nativeAttachmentDropOwner({ startPromptOpen: true, prepareOpen: false }),
+    ).toBe("start-prompt");
+    expect(
+      nativeAttachmentDropOwner({ startPromptOpen: false, prepareOpen: true }),
+    ).toBe("prepare");
+    expect(
+      nativeAttachmentDropOwner({ startPromptOpen: false, prepareOpen: false }),
+    ).toBe("none");
+  });
+
+  test("tracks whether the Start prompt owns native drops", () => {
+    setStartPromptDropActive(false);
+    expect(isStartPromptDropActive()).toBe(false);
+    setStartPromptDropActive(true);
+    expect(isStartPromptDropActive()).toBe(true);
+    setStartPromptDropActive(false);
+    expect(isStartPromptDropActive()).toBe(false);
   });
 });
