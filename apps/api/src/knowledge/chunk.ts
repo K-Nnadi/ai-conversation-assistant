@@ -37,7 +37,7 @@ export function retrieveRelevantChunks(
     return chunks.slice(0, limit);
   }
 
-  return chunks
+  const ranked = chunks
     .map((chunk) => {
       const haystack = chunk.toLowerCase();
       const score = terms.reduce(
@@ -50,4 +50,12 @@ export function retrieveRelevantChunks(
     .sort((left, right) => right.score - left.score)
     .slice(0, limit)
     .map((entry) => entry.chunk);
+
+  // Interview questions such as "Tell me about yourself" often share no
+  // keywords with a CV. Keep the selected sources available instead of
+  // treating that as missing knowledge.
+  if (ranked.length === 0) {
+    return chunks.slice(0, limit);
+  }
+  return ranked;
 }

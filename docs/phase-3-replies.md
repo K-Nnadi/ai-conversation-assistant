@@ -19,6 +19,8 @@ Deepgram or Windows speech can still transcribe without OpenAI. Generated replie
 
 Without a knowledge base, replies must not pretend to know a CV or other private facts. They give general talking points and say when a personal fact is unknown.
 
+When a CV or other source is selected and indexed, replies can use that material. Retrieval prefers chunks that share keywords with the question. If none match, the opening chunks of the selected sources are still sent, so a question such as "Tell me about yourself" can use the CV.
+
 ## History and usage
 
 Completed answers are stored only when session history is set to save. Discarded sessions keep no answer events. `session.usage.updated` includes `answerTokens`.

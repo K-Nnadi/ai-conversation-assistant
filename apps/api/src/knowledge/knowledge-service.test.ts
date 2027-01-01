@@ -38,6 +38,12 @@ describe("knowledge upload and indexing", () => {
     await service.assertReady("user_1", [uploaded.id]);
     const chunks = await service.retrieve("user_1", [uploaded.id], "idempotency");
     expect(chunks.join(" ")).toContain("idempotency");
+    const aboutMe = await service.retrieve(
+      "user_1",
+      [uploaded.id],
+      "Tell me about yourself.",
+    );
+    expect(aboutMe.join(" ")).toContain("idempotency");
   });
 
   test("indexes a Word document as untrusted text", async () => {
