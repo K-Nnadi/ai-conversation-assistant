@@ -26,6 +26,7 @@ import {
   TRANSCRIPT_SAMPLE_RATE,
   transitionSession,
   uniqueAnswerSources,
+  type AnswerStyle,
   type SessionConfig,
   type SessionLifecycle,
   type SessionStatus,
@@ -130,6 +131,27 @@ export interface SessionReadiness {
 
 type Listener = (event: SessionEventEnvelope) => void;
 
+interface CurrentQuestion {
+  questionId: string;
+  text: string;
+  confidence: number;
+  manual: boolean;
+}
+
+interface CachedStyleAnswer {
+  answerId: string;
+  questionId: string;
+  text: string;
+  sources: Array<{
+    sourceId: number;
+    title: string;
+    url: string | null;
+    excerpt: string;
+  }>;
+  knowledgeMissing: boolean;
+  answerStyle: AnswerStyle;
+}
+
 interface RuntimeSession extends LiveSession {
   log: SessionEventLog;
   listeners: Set<Listener>;
@@ -141,6 +163,8 @@ interface RuntimeSession extends LiveSession {
   answerGeneration: number;
   recordedChunks: Uint8Array[];
   recordedBytes: number;
+  currentQuestion: CurrentQuestion | null;
+  styleAnswers: Partial<Record<AnswerStyle, CachedStyleAnswer>>;
 }
 
 export class SessionHub {
@@ -207,6 +231,8 @@ export class SessionHub {
       answerGeneration: 0,
       recordedChunks: [],
       recordedBytes: 0,
+      currentQuestion: null,
+      styleAnswers: {},
     };
     this.sessions.set(session.id, session);
     return this.publicSession(session);
@@ -304,6 +330,8 @@ export class SessionHub {
           answerGeneration: 0,
           recordedChunks: [],
           recordedBytes: 0,
+          currentQuestion: null,
+          styleAnswers: {},
         };
         await this.restoreSessionRuntime(session);
         this.sessions.set(id, session);
@@ -486,11 +514,15 @@ export class SessionHub {
         ? (rawStyle as { answerStyle?: unknown }).answerStyle
         : rawStyle,
     );
+    const previousStyle = session.config.answerStyle ?? "talking_points";
     session.config = {
       ...session.config,
       answerStyle,
     };
     await this.persistSession(session);
+    if (previousStyle !== answerStyle) {
+      await this.showAnswerStyle(session, answerStyle);
+    }
     return this.publicSession(session);
   }
 
@@ -693,6 +725,7 @@ export class SessionHub {
     question: string,
     manual: boolean,
     confidence: number,
+    options?: { reuseQuestionId?: string },
   ): Promise<void> {
     if (session.status !== "capturing") {
       return;
@@ -704,14 +737,24 @@ export class SessionHub {
     const abort = new AbortController();
     session.answerAbort = abort;
 
-    const questionId = randomUUID();
-    this.publish(session, {
-      type: "question.detected",
-      questionId,
-      text: question,
-      confidence,
-      manual,
-    });
+    const reuseQuestionId = options?.reuseQuestionId;
+    const questionId = reuseQuestionId ?? randomUUID();
+    if (!reuseQuestionId) {
+      session.currentQuestion = {
+        questionId,
+        text: question,
+        confidence,
+        manual,
+      };
+      session.styleAnswers = {};
+      this.publish(session, {
+        type: "question.detected",
+        questionId,
+        text: question,
+        confidence,
+        manual,
+      });
+    }
 
     const provider = this.answerProviderFactory();
     if (!provider) {
@@ -794,15 +837,24 @@ export class SessionHub {
         return;
       }
 
+      const sources = uniqueAnswerSources(knowledgeHits);
       this.publish(session, {
         type: "answer.completed",
         answerId,
         questionId,
         text: result.text,
-        sources: uniqueAnswerSources(knowledgeHits),
+        sources,
         knowledgeMissing,
         answerStyle,
       });
+      session.styleAnswers[answerStyle] = {
+        answerId,
+        questionId,
+        text: result.text,
+        sources,
+        knowledgeMissing,
+        answerStyle,
+      };
       session.answerTokens += result.tokens;
       this.emitUsage(session);
       await this.persistUsage(session);
@@ -827,6 +879,60 @@ export class SessionHub {
         session.answerAbort = null;
       }
     }
+  }
+
+  private async showAnswerStyle(
+    session: RuntimeSession,
+    answerStyle: AnswerStyle,
+  ): Promise<void> {
+    if (session.status !== "capturing" || !session.currentQuestion) {
+      return;
+    }
+    const hasCompletedAnswer = Object.values(session.styleAnswers).some(
+      (answer) => Boolean(answer?.text),
+    );
+    if (!hasCompletedAnswer && !session.answerAbort) {
+      return;
+    }
+    const cached = session.styleAnswers[answerStyle];
+    if (cached?.text) {
+      this.stopAnswerGeneration(session);
+      this.republishCachedAnswer(session, cached);
+      return;
+    }
+    await this.generateAnswer(
+      session,
+      session.currentQuestion.text,
+      session.currentQuestion.manual,
+      session.currentQuestion.confidence,
+      { reuseQuestionId: session.currentQuestion.questionId },
+    );
+  }
+
+  private republishCachedAnswer(
+    session: RuntimeSession,
+    cached: CachedStyleAnswer,
+  ): void {
+    const answerId = randomUUID();
+    this.publish(session, {
+      type: "answer.started",
+      answerId,
+      questionId: cached.questionId,
+      answerStyle: cached.answerStyle,
+    });
+    this.publish(session, {
+      type: "answer.completed",
+      answerId,
+      questionId: cached.questionId,
+      text: cached.text,
+      sources: cached.sources,
+      knowledgeMissing: cached.knowledgeMissing,
+      answerStyle: cached.answerStyle,
+    });
+    session.styleAnswers[cached.answerStyle] = {
+      ...cached,
+      answerId,
+    };
   }
 
   private stopAnswerGeneration(session: RuntimeSession): void {
@@ -1043,6 +1149,29 @@ export class SessionHub {
     for (const event of restored) {
       if (event.payload.type === "transcript.final") {
         this.rememberFinal(session, event.payload.text);
+      }
+      if (event.payload.type === "question.detected") {
+        session.currentQuestion = {
+          questionId: event.payload.questionId,
+          text: event.payload.text,
+          confidence: event.payload.confidence,
+          manual: event.payload.manual,
+        };
+        session.styleAnswers = {};
+      }
+      if (event.payload.type === "answer.completed" && event.payload.text) {
+        const answerStyle = event.payload.answerStyle ?? "talking_points";
+        session.styleAnswers[answerStyle] = {
+          answerId: event.payload.answerId,
+          questionId:
+            event.payload.questionId ??
+            session.currentQuestion?.questionId ??
+            event.payload.answerId,
+          text: event.payload.text,
+          sources: uniqueAnswerSources(event.payload.sources ?? []),
+          knowledgeMissing: event.payload.knowledgeMissing === true,
+          answerStyle,
+        };
       }
     }
 

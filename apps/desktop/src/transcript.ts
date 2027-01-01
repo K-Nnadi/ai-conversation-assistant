@@ -17,6 +17,13 @@ export interface DetectedQuestion {
   manual: boolean;
 }
 
+export interface CachedAnswerVersion {
+  answerId: string;
+  text: string;
+  sources: Array<{ sourceId: number; title: string; url: string | null }>;
+  knowledgeMissing: boolean;
+}
+
 export interface AnswerViewState {
   answerId: string | null;
   questionId: string | null;
@@ -26,6 +33,7 @@ export interface AnswerViewState {
   sources: Array<{ sourceId: number; title: string; url: string | null }>;
   knowledgeMissing: boolean;
   answerStyle: AnswerStyle;
+  versions: Partial<Record<AnswerStyle, CachedAnswerVersion>>;
 }
 
 export interface TranscriptViewState {
@@ -48,6 +56,7 @@ export const emptyAnswerState: AnswerViewState = {
   sources: [],
   knowledgeMissing: false,
   answerStyle: "talking_points",
+  versions: {},
 };
 
 export const emptyTranscriptState: TranscriptViewState = {
@@ -107,23 +116,40 @@ export function applySessionEvent(
           text: event.payload.text,
           manual: event.payload.manual,
         },
-        answer: { ...emptyAnswerState },
+        answer: { ...emptyAnswerState, versions: {} },
         error: next.error,
       };
-    case "answer.started":
+    case "answer.started": {
+      const answerStyle = parseAnswerStyle(event.payload.answerStyle);
+      const versions = rememberAnswerVersion(next.answer, event.payload.questionId);
+      const cached = versions[answerStyle];
       return {
         ...next,
-        answer: {
-          answerId: event.payload.answerId,
-          questionId: event.payload.questionId,
-          draft: "",
-          text: "",
-          streaming: true,
-          sources: [],
-          knowledgeMissing: false,
-          answerStyle: parseAnswerStyle(event.payload.answerStyle),
-        },
+        answer: cached
+          ? {
+              answerId: event.payload.answerId,
+              questionId: event.payload.questionId,
+              draft: cached.text,
+              text: cached.text,
+              streaming: false,
+              sources: cached.sources,
+              knowledgeMissing: cached.knowledgeMissing,
+              answerStyle,
+              versions,
+            }
+          : {
+              answerId: event.payload.answerId,
+              questionId: event.payload.questionId,
+              draft: "",
+              text: "",
+              streaming: true,
+              sources: [],
+              knowledgeMissing: false,
+              answerStyle,
+              versions,
+            },
       };
+    }
     case "answer.delta":
       if (next.answer.answerId && next.answer.answerId !== event.payload.answerId) {
         return next;
@@ -141,6 +167,11 @@ export function applySessionEvent(
       if (next.answer.answerId && next.answer.answerId !== event.payload.answerId) {
         return next;
       }
+      const answerStyle = parseAnswerStyle(
+        event.payload.answerStyle ?? next.answer.answerStyle,
+      );
+      const sources = uniqueAnswerSources(event.payload.sources ?? []);
+      const knowledgeMissing = event.payload.knowledgeMissing === true;
       return {
         ...next,
         answer: {
@@ -149,11 +180,18 @@ export function applySessionEvent(
           draft: event.payload.text,
           text: event.payload.text,
           streaming: false,
-          sources: uniqueAnswerSources(event.payload.sources ?? []),
-          knowledgeMissing: event.payload.knowledgeMissing === true,
-          answerStyle: parseAnswerStyle(
-            event.payload.answerStyle ?? next.answer.answerStyle,
-          ),
+          sources,
+          knowledgeMissing,
+          answerStyle,
+          versions: {
+            ...next.answer.versions,
+            [answerStyle]: {
+              answerId: event.payload.answerId,
+              text: event.payload.text,
+              sources,
+              knowledgeMissing,
+            },
+          },
         },
       };
     case "session.usage.updated":
@@ -189,6 +227,72 @@ export function resetTranscriptState(): TranscriptViewState {
   return {
     ...emptyTranscriptState,
     lines: [],
-    answer: { ...emptyAnswerState },
+    answer: { ...emptyAnswerState, versions: {} },
+  };
+}
+
+export function showAnswerStyle(
+  state: TranscriptViewState,
+  answerStyle: AnswerStyle,
+): TranscriptViewState {
+  const versions = rememberAnswerVersion(
+    state.answer,
+    state.question?.questionId ?? state.answer.questionId,
+  );
+  const cached = versions[answerStyle];
+  if (cached) {
+    return {
+      ...state,
+      answer: {
+        ...state.answer,
+        answerId: cached.answerId,
+        questionId: state.answer.questionId ?? state.question?.questionId ?? null,
+        draft: cached.text,
+        text: cached.text,
+        streaming: false,
+        sources: cached.sources,
+        knowledgeMissing: cached.knowledgeMissing,
+        answerStyle,
+        versions,
+      },
+    };
+  }
+  if (!state.question && !state.answer.answerId) {
+    return state;
+  }
+  return {
+    ...state,
+    answer: {
+      ...emptyAnswerState,
+      questionId: state.question?.questionId ?? state.answer.questionId,
+      answerStyle,
+      streaming: Boolean(state.question || state.answer.answerId),
+      versions,
+    },
+  };
+}
+
+function rememberAnswerVersion(
+  answer: AnswerViewState,
+  questionId: string | null | undefined,
+): Partial<Record<AnswerStyle, CachedAnswerVersion>> {
+  if (
+    !answer.answerId ||
+    !answer.text ||
+    answer.streaming ||
+    (questionId && answer.questionId && answer.questionId !== questionId)
+  ) {
+    return questionId && answer.questionId && answer.questionId !== questionId
+      ? {}
+      : { ...answer.versions };
+  }
+  return {
+    ...answer.versions,
+    [answer.answerStyle]: {
+      answerId: answer.answerId,
+      text: answer.text,
+      sources: answer.sources,
+      knowledgeMissing: answer.knowledgeMissing,
+    },
   };
 }

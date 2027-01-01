@@ -4,6 +4,7 @@ import {
   applySessionEvent,
   applySessionEvents,
   emptyLiveState,
+  showAnswerStyle,
 } from "./live-state";
 
 function envelope(
@@ -137,5 +138,49 @@ describe("companion live state", () => {
     expect(state.answer.text).toBe(
       "Start with the tradeoff, then name the timeout.",
     );
+  });
+
+  test("switching style restores a saved version for the current question", () => {
+    const talking = applySessionEvents(emptyLiveState, [
+      envelope(1, {
+        type: "question.detected",
+        questionId: "q1",
+        text: "How do you handle retries?",
+        confidence: 0.9,
+        manual: false,
+      }),
+      envelope(2, {
+        type: "answer.started",
+        answerId: "a1",
+        questionId: "q1",
+        answerStyle: "talking_points",
+      }),
+      envelope(3, {
+        type: "answer.completed",
+        answerId: "a1",
+        questionId: "q1",
+        text: "- Start with the tradeoff.",
+        answerStyle: "talking_points",
+      }),
+    ]);
+    const full = applySessionEvents(showAnswerStyle(talking, "full_response"), [
+      envelope(4, {
+        type: "answer.started",
+        answerId: "a2",
+        questionId: "q1",
+        answerStyle: "full_response",
+      }),
+      envelope(5, {
+        type: "answer.completed",
+        answerId: "a2",
+        questionId: "q1",
+        text: "I start with the tradeoff, then keep the timeout bounded.",
+        answerStyle: "full_response",
+      }),
+    ]);
+    const restored = showAnswerStyle(full, "talking_points");
+    expect(restored.answer.answerStyle).toBe("talking_points");
+    expect(restored.answer.text).toBe("- Start with the tradeoff.");
+    expect(restored.question?.text).toBe("How do you handle retries?");
   });
 });

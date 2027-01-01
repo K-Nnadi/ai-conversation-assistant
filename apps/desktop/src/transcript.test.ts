@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionEventEnvelope } from "@conversation-assistant/realtime-protocol";
-import { applySessionEvent, emptyTranscriptState } from "./transcript";
+import {
+  applySessionEvent,
+  emptyTranscriptState,
+  showAnswerStyle,
+} from "./transcript";
 
 function event(
   sequence: number,
@@ -155,6 +159,71 @@ describe("transcript UI state", () => {
       }),
     );
     expect(completed.answer.answerStyle).toBe("full_response");
+  });
+
+  test("keeps both styles for the current question and restores the saved version", () => {
+    const detected = applySessionEvent(
+      emptyTranscriptState,
+      event(1, {
+        type: "question.detected",
+        questionId: "q_1",
+        text: "How do you handle retries?",
+        confidence: 0.9,
+        manual: false,
+      }),
+    );
+    const talking = applySessionEvent(
+      applySessionEvent(
+        detected,
+        event(2, {
+          type: "answer.started",
+          answerId: "a_1",
+          questionId: "q_1",
+          answerStyle: "talking_points",
+        }),
+      ),
+      event(3, {
+        type: "answer.completed",
+        answerId: "a_1",
+        questionId: "q_1",
+        text: "- Start with the tradeoff.",
+        answerStyle: "talking_points",
+      }),
+    );
+    const switched = showAnswerStyle(talking, "full_response");
+    expect(switched.answer.answerStyle).toBe("full_response");
+    expect(switched.answer.text).toBe("");
+    expect(switched.answer.versions.talking_points?.text).toBe(
+      "- Start with the tradeoff.",
+    );
+
+    const full = applySessionEvent(
+      applySessionEvent(
+        switched,
+        event(4, {
+          type: "answer.started",
+          answerId: "a_2",
+          questionId: "q_1",
+          answerStyle: "full_response",
+        }),
+      ),
+      event(5, {
+        type: "answer.completed",
+        answerId: "a_2",
+        questionId: "q_1",
+        text: "I start with the tradeoff, then keep the timeout bounded.",
+        answerStyle: "full_response",
+      }),
+    );
+    expect(full.answer.versions.talking_points?.text).toBe(
+      "- Start with the tradeoff.",
+    );
+    expect(full.answer.versions.full_response?.text).toContain("timeout bounded");
+
+    const restored = showAnswerStyle(full, "talking_points");
+    expect(restored.answer.answerStyle).toBe("talking_points");
+    expect(restored.answer.text).toBe("- Start with the tradeoff.");
+    expect(restored.question?.text).toBe("How do you handle retries?");
   });
 
   test("shows each answer source once", () => {

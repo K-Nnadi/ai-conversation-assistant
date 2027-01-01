@@ -50,6 +50,7 @@ import {
   applySessionEvent,
   emptyTranscriptState,
   resetTranscriptState,
+  showAnswerStyle,
   type TranscriptViewState,
 } from "./transcript";
 
@@ -314,13 +315,30 @@ export function App() {
   }
 
   async function handleAnswerStyle(next: AnswerStyle) {
+    if (next === answerStyle) {
+      return;
+    }
     setAnswerStyle(next);
     saveAnswerStyle(next);
+    const liveAnswer =
+      snapshot.status === "capturing" &&
+      Boolean(transcript.question) &&
+      Boolean(transcript.answer.answerId || transcript.answer.text);
+    if (liveAnswer) {
+      setTranscript((current) => showAnswerStyle(current, next));
+    }
     if (!clientRef.current) {
       return;
     }
+    const applyStyle = async () => {
+      await clientRef.current?.setAnswerStyle(next);
+    };
+    if (liveAnswer) {
+      await run(applyStyle);
+      return;
+    }
     try {
-      await clientRef.current.setAnswerStyle(next);
+      await applyStyle();
     } catch (error) {
       logDesktopError("answer style update failed", { error });
       setSessionError(error instanceof Error ? error.message : String(error));
@@ -657,9 +675,10 @@ export function App() {
                       ))}
                     </div>
                     <p className="empty-line">
-                      New replies use this style. Both styles are detailed enough
-                      to speak for about 30 seconds to 2 minutes. Talking points
-                      stay in bullets. A full response is written prose.
+                      Switching style generates the other version for the current
+                      question. Both styles are detailed enough to speak for about
+                      30 seconds to 2 minutes. Talking points stay in bullets. A
+                      full response is written prose.
                     </p>
                   </section>
                   <section
@@ -712,15 +731,6 @@ export function App() {
                       }
                       error={Boolean(transcript.error) && !transcript.answer.draft}
                     />
-                    {transcript.answer.answerId &&
-                    transcript.answer.answerStyle !== answerStyle ? (
-                      <p className="empty-line">
-                        This answer was generated as{" "}
-                        {ANSWER_STYLE_LABELS[transcript.answer.answerStyle].toLowerCase()}.
-                        Press Reply to generate a{" "}
-                        {ANSWER_STYLE_LABELS[answerStyle].toLowerCase()}.
-                      </p>
-                    ) : null}
                     {!transcript.answer.streaming &&
                     transcript.answer.sources.length > 0 ? (
                       <div className="source-row" aria-label="Sources">

@@ -48,13 +48,20 @@ class FakeAnswerProvider implements AnswerProvider {
   readonly name = "fake-answer";
   calls = 0;
   lastOptions: AnswerGenerateOptions | null = null;
+  questions: string[] = [];
+  styles: Array<AnswerGenerateOptions["answerStyle"]> = [];
 
   async generate(options: AnswerGenerateOptions): Promise<AnswerResult> {
     this.calls += 1;
     this.lastOptions = options;
-    options.onDelta("Start with ");
-    options.onDelta("the tradeoff.");
-    return { text: "Start with the tradeoff.", tokens: 9 };
+    this.questions.push(options.question);
+    this.styles.push(options.answerStyle);
+    const text =
+      options.answerStyle === "full_response"
+        ? "I start with the tradeoff, then keep the timeout bounded."
+        : "Start with the tradeoff.";
+    options.onDelta(text);
+    return { text, tokens: 9 };
   }
 }
 
@@ -288,6 +295,129 @@ describe("session hub", () => {
     if (completed?.payload.type === "answer.completed") {
       expect(completed.payload.answerStyle).toBe("full_response");
     }
+  });
+
+  test("switching style generates the other version for the current question", async () => {
+    const transcription = new FakeProvider();
+    transcription.finalText = "How do you handle retries?";
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => transcription, () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() => answers.calls === 1);
+    expect(answers.styles).toEqual(["talking_points"]);
+
+    transcription.finalText = "We shipped the client last week.";
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      2,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() =>
+      hub
+        .replay(created.id, "user_1", 0)
+        .some(
+          (event) =>
+            event.payload.type === "transcript.final" &&
+            event.payload.text === "We shipped the client last week.",
+        ),
+    );
+
+    await hub.setAnswerStyle(created.id, "user_1", { answerStyle: "full_response" });
+    expect(answers.calls).toBe(2);
+    expect(answers.lastOptions?.answerStyle).toBe("full_response");
+    expect(answers.lastOptions?.question).toBe("How do you handle retries?");
+    const completed = hub
+      .replay(created.id, "user_1", 0)
+      .filter((event) => event.payload.type === "answer.completed")
+      .at(-1);
+    expect(completed?.payload.type).toBe("answer.completed");
+    if (completed?.payload.type === "answer.completed") {
+      expect(completed.payload.answerStyle).toBe("full_response");
+      expect(completed.payload.text).toContain("timeout bounded");
+    }
+    const questions = hub
+      .replay(created.id, "user_1", 0)
+      .filter((event) => event.payload.type === "question.detected");
+    expect(questions).toHaveLength(1);
+  });
+
+  test("switching back reuses the saved version without another model call", async () => {
+    const transcription = new FakeProvider();
+    transcription.finalText = "How do you handle retries?";
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => transcription, () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() => answers.calls === 1);
+    await hub.setAnswerStyle(created.id, "user_1", { answerStyle: "full_response" });
+    expect(answers.calls).toBe(2);
+    await hub.setAnswerStyle(created.id, "user_1", { answerStyle: "talking_points" });
+    expect(answers.calls).toBe(2);
+    const completed = hub
+      .replay(created.id, "user_1", 0)
+      .filter((event) => event.payload.type === "answer.completed")
+      .at(-1);
+    expect(completed?.payload.type).toBe("answer.completed");
+    if (completed?.payload.type === "answer.completed") {
+      expect(completed.payload.answerStyle).toBe("talking_points");
+      expect(completed.payload.text).toBe("Start with the tradeoff.");
+    }
+    const usage = hub
+      .replay(created.id, "user_1", 0)
+      .filter((event) => event.payload.type === "session.usage.updated")
+      .at(-1);
+    expect(usage?.payload.type).toBe("session.usage.updated");
+    if (usage?.payload.type === "session.usage.updated") {
+      expect(usage.payload.answerTokens).toBe(18);
+    }
+  });
+
+  test("style switch without a live answer only saves the next reply style", async () => {
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => new FakeProvider(), () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    const updated = await hub.setAnswerStyle(created.id, "user_1", {
+      answerStyle: "full_response",
+    });
+    expect(updated.config.answerStyle).toBe("full_response");
+    expect(answers.calls).toBe(0);
+  });
+
+  test("style switch while paused only saves the next reply style", async () => {
+    const transcription = new FakeProvider();
+    transcription.finalText = "How do you handle retries?";
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => transcription, () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    await hub.start(created.id, "user_1");
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await waitFor(() => answers.calls === 1);
+    await hub.pause(created.id, "user_1");
+    const updated = await hub.setAnswerStyle(created.id, "user_1", {
+      answerStyle: "full_response",
+    });
+    expect(updated.config.answerStyle).toBe("full_response");
+    expect(answers.calls).toBe(1);
   });
 
   test("reply uses the full-response style sent with the request", async () => {

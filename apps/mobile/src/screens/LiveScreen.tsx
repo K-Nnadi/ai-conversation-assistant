@@ -25,6 +25,7 @@ import {
   applySessionEvent,
   desktopCaptureLabel,
   emptyLiveState,
+  showAnswerStyle,
   type LiveViewState,
 } from "../live-state";
 import { readJson, readSecret, writeJson } from "../storage";
@@ -118,7 +119,17 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
   }, [session.id]);
 
   async function handleAnswerStyle(next: AnswerStyle) {
+    if (next === answerStyle) {
+      return;
+    }
     setStyleError(null);
+    const liveAnswer =
+      live.desktopStatus === "capturing" &&
+      Boolean(live.question) &&
+      Boolean(live.answer.answerId || live.answer.text);
+    if (liveAnswer) {
+      setLive((current) => showAnswerStyle(current, next));
+    }
     try {
       await setSessionAnswerStyle(session.id, next);
       setAnswerStyle(next);
@@ -205,8 +216,8 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
               ))}
             </View>
             <Text style={styles.muted}>
-              New replies use this style. The phone asks the desktop session to
-              change it.
+              Switching style asks the desktop session to generate the other
+              version for the current question. The phone is not listening.
             </Text>
             {styleError ? <Text style={styles.dangerText}>{styleError}</Text> : null}
           </View>
@@ -229,12 +240,6 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
                 </Text>
               ))
             )}
-            {live.answer.answerId && live.answer.answerStyle !== answerStyle ? (
-              <Text style={styles.muted}>
-                This answer was generated as {ANSWER_STYLE_LABELS[live.answer.answerStyle].toLowerCase()}.
-                The next reply will use {ANSWER_STYLE_LABELS[answerStyle].toLowerCase()}.
-              </Text>
-            ) : null}
             {live.answer.sources.length > 0 ? (
               <Text style={styles.muted}>
                 Sources: {uniqueAnswerSources(live.answer.sources).map((source) => source.title).join(", ")}
