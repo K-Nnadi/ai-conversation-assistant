@@ -270,6 +270,10 @@ export class SessionHub {
           audioDeviceId: (row.audio_device_id as string | null) ?? undefined,
           interviewRole:
             typeof row.interview_role === "string" ? row.interview_role : "",
+          interviewRoleFamily:
+            typeof row.interview_role_family === "string"
+              ? row.interview_role_family
+              : "",
           captureConsent: parseJsonValue(row.capture_consent) ?? undefined,
         });
         const lifecycle = (row.lifecycle as SessionLifecycle) ?? "draft";
@@ -721,6 +725,7 @@ export class SessionHub {
         answerLanguage: session.config.answerLanguage,
         sessionMode: session.config.mode,
         interviewRole: session.config.interviewRole,
+        interviewRoleFamily: session.config.interviewRoleFamily,
         signal: abort.signal,
         onDelta: (delta) => {
           if (

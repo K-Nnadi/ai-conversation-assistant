@@ -50,6 +50,7 @@ export interface AnswerGenerateOptions {
   answerLanguage?: string;
   sessionMode?: string;
   interviewRole?: string;
+  interviewRoleFamily?: string;
   onDelta: (delta: string) => void;
   signal?: AbortSignal;
 }

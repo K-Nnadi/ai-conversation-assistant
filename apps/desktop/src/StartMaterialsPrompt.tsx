@@ -1,11 +1,12 @@
 import { Button, Checkbox, FileButton, Modal, Select, Text, TextInput } from "@mantine/core";
 import {
-  INTERVIEW_ROLE_OPTIONS,
   SESSION_MODE_LABELS,
+  findInterviewRoleFamily,
   isInterviewMode,
   type SessionMode,
 } from "@conversation-assistant/shared";
 import { useEffect, useState } from "react";
+import { InterviewRolePicker } from "./InterviewRolePicker";
 import {
   attachSessionSource,
   createDraft,
@@ -46,7 +47,9 @@ export function StartMaterialsPrompt({
   const [draftId, setDraftId] = useState<number | null>(prep.draftId);
   const [mode, setMode] = useState<SessionMode>(prep.mode);
   const [interviewRole, setInterviewRole] = useState(prep.interviewRole);
-  const [customRole, setCustomRole] = useState("");
+  const [interviewRoleFamily, setInterviewRoleFamily] = useState(
+    prep.interviewRoleFamily,
+  );
   const [url, setUrl] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,12 +63,11 @@ export function StartMaterialsPrompt({
     setNotice(null);
     setUrl("");
     setMode(prep.mode);
-    const savedRole = prep.interviewRole.trim();
-    const listedRole = INTERVIEW_ROLE_OPTIONS.includes(
-      savedRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
+    setInterviewRole(prep.interviewRole);
+    setInterviewRoleFamily(
+      prep.interviewRoleFamily.trim() ||
+        findInterviewRoleFamily(prep.interviewRole),
     );
-    setInterviewRole(savedRole && !listedRole ? "Other" : savedRole);
-    setCustomRole(savedRole && !listedRole ? savedRole : "");
     void (async () => {
       try {
         const listed = await listKnowledge();
@@ -113,6 +115,7 @@ export function StartMaterialsPrompt({
     const body = {
       mode,
       interviewRole: resolvedInterviewRole(),
+      interviewRoleFamily: resolvedInterviewRoleFamily(),
       history: prep.saveHistory ? "save" : "discard",
       name: prep.name,
       description: prep.description,
@@ -134,6 +137,7 @@ export function StartMaterialsPrompt({
           draftId: updated.id,
           mode,
           interviewRole: resolvedInterviewRole(),
+          interviewRoleFamily: resolvedInterviewRoleFamily(),
           selectedSourceIds: sourceIds,
           defaultSourceIds: defaultIds,
         });
@@ -150,6 +154,7 @@ export function StartMaterialsPrompt({
       name: created.config.name,
       mode,
       interviewRole: resolvedInterviewRole(),
+      interviewRoleFamily: resolvedInterviewRoleFamily(),
       selectedSourceIds: sourceIds,
       defaultSourceIds: defaultIds,
     });
@@ -188,14 +193,23 @@ export function StartMaterialsPrompt({
     if (!isInterviewMode(mode)) {
       return "";
     }
-    if (interviewRole === "Other") {
-      return customRole.trim();
-    }
     return interviewRole.trim();
+  }
+
+  function resolvedInterviewRoleFamily(): string {
+    if (!isInterviewMode(mode)) {
+      return "";
+    }
+    return (
+      interviewRoleFamily.trim() || findInterviewRoleFamily(interviewRole)
+    );
   }
 
   async function confirm(sourceIds: number[]) {
     await run(async () => {
+      if (isInterviewMode(mode) && !resolvedInterviewRoleFamily()) {
+        throw new Error("Select the role field before starting.");
+      }
       if (isInterviewMode(mode) && !resolvedInterviewRole()) {
         throw new Error("Select the interview role before starting.");
       }
@@ -228,6 +242,7 @@ export function StartMaterialsPrompt({
         ...prep,
         mode,
         interviewRole: resolvedInterviewRole(),
+        interviewRoleFamily: resolvedInterviewRoleFamily(),
         selectedSourceIds: sourceIds,
         defaultSourceIds: defaultIds,
       });
@@ -257,7 +272,8 @@ export function StartMaterialsPrompt({
     >
       <Text size="sm" mb="sm">
         Choose the session type, then add any material that can help. For an
-        interview, pick the role so replies can be specific.
+        interview, pick the field and role so replies can match that job. You
+        can add your own field or role.
       </Text>
 
       <div className="grouped" style={{ marginBottom: 12 }}>
@@ -280,52 +296,15 @@ export function StartMaterialsPrompt({
         </div>
         {isInterviewMode(mode) ? (
           <div className="grouped-row">
-            <Select
-              label="Interview role"
-              variant="unstyled"
-              placeholder="Select the role"
-              data={INTERVIEW_ROLE_OPTIONS.map((role) => ({
-                value: role,
-                label: role,
-              }))}
-              value={
-                INTERVIEW_ROLE_OPTIONS.includes(
-                  interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
-                )
-                  ? interviewRole
-                  : interviewRole || customRole
-                    ? "Other"
-                    : null
-              }
+            <InterviewRolePicker
+              family={interviewRoleFamily}
+              role={interviewRole}
               disabled={disabled}
-              onChange={(value) => {
-                if (!value) {
-                  return;
-                }
-                setInterviewRole(value);
-                if (value !== "Other") {
-                  setCustomRole("");
-                }
+              onChange={({ family, role }) => {
+                setInterviewRoleFamily(family);
+                setInterviewRole(role);
               }}
             />
-            {interviewRole === "Other" ||
-            (interviewRole &&
-              !INTERVIEW_ROLE_OPTIONS.includes(
-                interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
-              )) ? (
-              <TextInput
-                mt="xs"
-                label="Role title"
-                variant="unstyled"
-                placeholder="e.g. Platform engineer"
-                value={interviewRole === "Other" ? customRole : interviewRole}
-                disabled={disabled}
-                onChange={(event) => {
-                  setInterviewRole("Other");
-                  setCustomRole(event.currentTarget.value);
-                }}
-              />
-            ) : null}
           </div>
         ) : null}
       </div>

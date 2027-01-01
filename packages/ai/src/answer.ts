@@ -1,3 +1,4 @@
+import { interviewRoleGuidance } from "@conversation-assistant/shared";
 import {
   AnswerUnavailableError,
   type AnswerGenerateOptions,
@@ -27,10 +28,10 @@ export function buildSystemPrompt(options: AnswerGenerateOptions): string {
     return [
       SYSTEM_PROMPT,
       "This is an interview.",
-      role ? `The target role is ${role}.` : "The target role was not specified.",
+      interviewRoleGuidance(options.interviewRoleFamily ?? "", role ?? ""),
       "Write a first-person spoken answer the candidate can say out loud.",
-      "Make it specific: name relevant employers, projects, technologies, outcomes, and years from the reference material.",
-      "Tailor the emphasis to the target role.",
+      "Make it specific: name relevant employers, duties, projects, outcomes, and years from the reference material.",
+      "Tailor the emphasis to the target role and field.",
       "Aim for about 45 to 90 seconds of speech, usually 6 to 10 sentences.",
       "Do not give a vague two-sentence summary when the reference material has concrete detail.",
     ].join(" ");
@@ -154,6 +155,9 @@ export function buildUserPrompt(options: AnswerGenerateOptions): string {
   const modeLine = options.sessionMode
     ? `Session type: ${options.sessionMode}\n`
     : "";
+  const familyLine = options.interviewRoleFamily?.trim()
+    ? `Interview field: ${options.interviewRoleFamily.trim()}\n`
+    : "";
   const roleLine = options.interviewRole?.trim()
     ? `Interview role: ${options.interviewRole.trim()}\n`
     : "";
@@ -186,7 +190,7 @@ export function buildUserPrompt(options: AnswerGenerateOptions): string {
         : options.knowledgeMissing
           ? "Selected knowledge did not contain relevant information for this question. Say that the needed knowledge is missing.\n\n"
           : "";
-  return `${modeLine}${roleLine}${contextBlock}${knowledgeBlock}Question:\n${options.question.trim()}\n\nReply in ${language}.`;
+  return `${modeLine}${familyLine}${roleLine}${contextBlock}${knowledgeBlock}Question:\n${options.question.trim()}\n\nReply in ${language}.`;
 }
 
 function parseSseLine(

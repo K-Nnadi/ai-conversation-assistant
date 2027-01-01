@@ -222,6 +222,7 @@ export function App() {
         answerLanguage: currentPrep.answerLanguage,
         translationMode: currentPrep.translationMode,
         interviewRole: currentPrep.interviewRole,
+        interviewRoleFamily: currentPrep.interviewRoleFamily,
         recordAudio: currentPrep.recordAudio,
         proceedWithoutFailedSources: currentPrep.proceedWithoutFailedSources,
         proceedWithoutContext: currentPrep.proceedWithoutContext,
@@ -501,7 +502,7 @@ export function App() {
           <div className="ios-scroll">
             <Text className="footnote" mb="sm">
               Capture starts after you confirm permission and press Start. Start
-              asks for the session type, the interview role when needed, and
+              asks for the session type, the role field and role when needed, and
               whether any material can assist this session. Audio is streamed
               for transcription. Raw audio is kept only if you enable recording.
             </Text>

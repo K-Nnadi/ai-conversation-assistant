@@ -8,7 +8,6 @@ import {
   Textarea,
 } from "@mantine/core";
 import {
-  INTERVIEW_ROLE_OPTIONS,
   SESSION_MODE_LABELS,
   isInterviewMode,
   type SessionMode,
@@ -39,6 +38,7 @@ import {
   type AttachmentPayload,
   type DroppedPathFile,
 } from "./attachment-drop";
+import { InterviewRolePicker } from "./InterviewRolePicker";
 import type { PrepState } from "./prep-state";
 import type { DraftSession } from "./api";
 import { toggleDefaultSource } from "./default-sources";
@@ -423,53 +423,18 @@ export function PreparePanel({
           </div>
           {isInterviewMode(prep.mode) ? (
             <div className="grouped-row">
-              <Select
-                label="Interview role"
-                variant="unstyled"
-                placeholder="Select the role"
-                data={INTERVIEW_ROLE_OPTIONS.map((role) => ({
-                  value: role,
-                  label: role,
-                }))}
-                value={
-                  INTERVIEW_ROLE_OPTIONS.includes(
-                    prep.interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
-                  )
-                    ? prep.interviewRole
-                    : prep.interviewRole
-                      ? "Other"
-                      : null
-                }
+              <InterviewRolePicker
+                family={prep.interviewRoleFamily}
+                role={prep.interviewRole}
                 disabled={disabled}
-                onChange={(value) => {
-                  if (value) {
-                    void persist({
-                      ...prep,
-                      interviewRole: value === "Other" ? prep.interviewRole || "Other" : value,
-                    });
-                  }
+                onChange={({ family, role }) => {
+                  void persist({
+                    ...prep,
+                    interviewRoleFamily: family,
+                    interviewRole: role,
+                  });
                 }}
               />
-              {prep.interviewRole === "Other" ||
-              (prep.interviewRole &&
-                !INTERVIEW_ROLE_OPTIONS.includes(
-                  prep.interviewRole as (typeof INTERVIEW_ROLE_OPTIONS)[number],
-                )) ? (
-                <TextInput
-                  mt="xs"
-                  label="Role title"
-                  variant="unstyled"
-                  placeholder="e.g. Platform engineer"
-                  value={prep.interviewRole === "Other" ? "" : prep.interviewRole}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChange({ ...prep, interviewRole: event.currentTarget.value })
-                  }
-                  onBlur={() => {
-                    void persist(prep);
-                  }}
-                />
-              ) : null}
             </div>
           ) : null}
           <div className="grouped-row">
@@ -938,6 +903,7 @@ function draftBody(prep: PrepState): Record<string, unknown> {
     answerLanguage: prep.answerLanguage,
     translationMode: prep.translationMode,
     interviewRole: prep.interviewRole,
+    interviewRoleFamily: prep.interviewRoleFamily,
     recordAudio: prep.recordAudio,
     proceedWithoutFailedSources: prep.proceedWithoutFailedSources,
     proceedWithoutContext: prep.proceedWithoutContext,

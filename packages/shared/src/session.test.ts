@@ -37,17 +37,19 @@ describe("session config", () => {
     expect(parsed.name).toBe("");
     expect(parsed.knowledgeSourceIds).toEqual([]);
     expect(parsed.interviewRole).toBe("");
+    expect(parsed.interviewRoleFamily).toBe("");
     expect(parsed.captureConsent).toBeUndefined();
   });
 
   test("stores an interview role on the session config", () => {
-    expect(
-      sessionConfigSchema.parse({
-        mode: "interview_practice",
-        history: "save",
-        interviewRole: "Backend engineer",
-      }).interviewRole,
-    ).toBe("Backend engineer");
+    const parsed = sessionConfigSchema.parse({
+      mode: "interview_practice",
+      history: "save",
+      interviewRole: "Registered nurse",
+      interviewRoleFamily: "Healthcare",
+    });
+    expect(parsed.interviewRole).toBe("Registered nurse");
+    expect(parsed.interviewRoleFamily).toBe("Healthcare");
   });
 
   test("accepts permitted live assistance and translation modes", () => {

@@ -51,6 +51,9 @@ export class SessionEntity extends BaseDbEntity {
 
   @Column({ name: "interview_role", type: "text", default: "" })
   interviewRole!: string;
+
+  @Column({ name: "interview_role_family", type: "text", default: "" })
+  interviewRoleFamily!: string;
 }
 
 @Entity({ name: "session_events" })

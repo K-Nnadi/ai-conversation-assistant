@@ -9,23 +9,15 @@ export const sessionModeSchema = z.enum([
 ]);
 export type SessionMode = z.infer<typeof sessionModeSchema>;
 
-export const INTERVIEW_ROLE_OPTIONS = [
-  "Software engineer",
-  "Frontend engineer",
-  "Backend engineer",
-  "Full-stack engineer",
-  "Mobile engineer",
-  "Data engineer",
-  "Data scientist / ML engineer",
-  "DevOps / SRE",
-  "Security engineer",
-  "QA / test engineer",
-  "Product manager",
-  "Product designer",
-  "Engineering manager",
-  "Other",
-] as const;
-export type InterviewRoleOption = (typeof INTERVIEW_ROLE_OPTIONS)[number];
+export {
+  INTERVIEW_ROLE_FAMILIES,
+  INTERVIEW_ROLE_FAMILY_NAMES,
+  INTERVIEW_ROLE_OPTIONS,
+  findInterviewRoleFamily,
+  interviewRoleGuidance,
+  rolesForFamily,
+  type InterviewRoleFamily,
+} from "./interview-roles";
 
 export function isInterviewMode(mode: SessionMode): boolean {
   return mode === "interview_practice" || mode === "live_assistance";
@@ -77,6 +69,7 @@ export const sessionConfigSchema = z.object({
   proceedWithoutContext: z.boolean().default(false),
   audioDeviceId: z.string().trim().max(240).nullable().optional(),
   interviewRole: z.string().trim().max(120).default(""),
+  interviewRoleFamily: z.string().trim().max(120).default(""),
   captureConsent: captureConsentSchema.optional(),
 });
 export type SessionConfig = z.infer<typeof sessionConfigSchema>;

@@ -1,5 +1,8 @@
 import type { SessionMode } from "@conversation-assistant/shared";
-import { sessionModeSchema } from "@conversation-assistant/shared";
+import {
+  findInterviewRoleFamily,
+  sessionModeSchema,
+} from "@conversation-assistant/shared";
 import {
   normalizeDefaultSourceIds,
   normalizeSourceIds,
@@ -11,6 +14,7 @@ export interface PrepState {
   description: string;
   mode: SessionMode;
   interviewRole: string;
+  interviewRoleFamily: string;
   sourceLanguage: string;
   readingLanguage: string;
   answerLanguage: string;
@@ -31,6 +35,7 @@ export const emptyPrepState: PrepState = {
   description: "",
   mode: "technical_qa",
   interviewRole: "",
+  interviewRoleFamily: "",
   sourceLanguage: "auto",
   readingLanguage: "en",
   answerLanguage: "en",
@@ -62,6 +67,13 @@ export function loadPrepState(): PrepState {
         : "technical_qa",
       interviewRole:
         typeof parsed.interviewRole === "string" ? parsed.interviewRole : "",
+      interviewRoleFamily:
+        typeof parsed.interviewRoleFamily === "string" &&
+        parsed.interviewRoleFamily.trim()
+          ? parsed.interviewRoleFamily
+          : findInterviewRoleFamily(
+              typeof parsed.interviewRole === "string" ? parsed.interviewRole : "",
+            ),
       sourceLanguage:
         typeof parsed.sourceLanguage === "string" ? parsed.sourceLanguage : "auto",
       readingLanguage:

@@ -37,16 +37,35 @@ describe("answer prompts", () => {
     expect(prompt).toContain("first-person spoken answer");
   });
 
+  test("adapts interview answers to a non-software role", () => {
+    const prompt = buildSystemPrompt({
+      question: "Tell me about yourself.",
+      transcriptContext: [],
+      sessionMode: "interview_practice",
+      interviewRoleFamily: "Healthcare",
+      interviewRole: "Registered nurse",
+      onDelta: () => undefined,
+    });
+    expect(prompt).toContain("Registered nurse");
+    expect(prompt).toContain("Healthcare");
+    expect(prompt).toContain("patient safety");
+    expect(prompt).toContain(
+      "Do not answer as if every interview were a software interview",
+    );
+  });
+
   test("includes the interview role in the user prompt", () => {
     const prompt = buildUserPrompt({
       question: "Tell me about yourself.",
       transcriptContext: [],
       sessionMode: "interview_practice",
-      interviewRole: "Backend engineer",
+      interviewRoleFamily: "Healthcare",
+      interviewRole: "Registered nurse",
       onDelta: () => undefined,
     });
     expect(prompt).toContain("Session type: interview_practice");
-    expect(prompt).toContain("Interview role: Backend engineer");
+    expect(prompt).toContain("Interview field: Healthcare");
+    expect(prompt).toContain("Interview role: Registered nurse");
   });
 
   test("sends more CV excerpts for an interview answer", () => {
