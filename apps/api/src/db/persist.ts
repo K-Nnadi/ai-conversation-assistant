@@ -68,8 +68,8 @@ export async function insertSession(
         knowledge_source_ids, lifecycle, reading_language, answer_language,
         translation_mode, duration_ms, proceed_without_failed,
         proceed_without_context, audio_device_id, interview_role,
-        interview_role_family
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+        interview_role_family, answer_style
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
       RETURNING id`,
     [
       userPk,
@@ -95,6 +95,7 @@ export async function insertSession(
       session.config.audioDeviceId ?? null,
       session.config.interviewRole,
       session.config.interviewRoleFamily,
+      session.config.answerStyle,
     ],
   )) as Array<{ id: number }>;
   const sessionId = Number(rows[0]?.id);
@@ -149,6 +150,7 @@ export async function persistSession(
         audio_device_id = $22,
         interview_role = $23,
         interview_role_family = $24,
+        answer_style = $25,
         updated_at = NOW()
       WHERE id = $1 AND deleted_at IS NULL`,
     [
@@ -176,6 +178,7 @@ export async function persistSession(
       session.config.audioDeviceId ?? null,
       session.config.interviewRole,
       session.config.interviewRoleFamily,
+      session.config.answerStyle,
     ],
   );
 

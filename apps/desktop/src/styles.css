@@ -610,6 +610,35 @@ body {
   opacity: 1;
 }
 
+.style-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.style-toggle button {
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(46, 196, 149, 0.35);
+  background: transparent;
+  color: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.style-toggle button.is-active {
+  background: #2ec495;
+  border-color: #2ec495;
+  color: #06281d;
+}
+
+.full-response {
+  margin: 10px 0 0;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
 .talking-points {
   margin: 10px 0 0;
   padding: 0;

@@ -47,6 +47,7 @@ export interface SessionSummary {
     recordAudio: boolean;
     proceedWithoutFailedSources: boolean;
     proceedWithoutContext: boolean;
+    answerStyle?: "talking_points" | "full_response";
   };
 }
 
@@ -197,6 +198,16 @@ export function listDrafts(): Promise<{ sessions: SessionSummary[] }> {
 
 export function getSession(id: number): Promise<SessionSummary> {
   return apiJson(`/v1/sessions/${id}`);
+}
+
+export function setSessionAnswerStyle(
+  id: number,
+  answerStyle: "talking_points" | "full_response",
+): Promise<SessionSummary> {
+  return apiJson(`/v1/sessions/${id}/answer-style`, {
+    method: "POST",
+    body: JSON.stringify({ answerStyle }),
+  });
 }
 
 export function createDraft(

@@ -125,6 +125,16 @@ export class SessionClient {
     });
   }
 
+  async setAnswerStyle(answerStyle: "talking_points" | "full_response"): Promise<void> {
+    if (!this.sessionId) {
+      return;
+    }
+    await this.request(`/v1/sessions/${this.sessionId}/answer-style`, {
+      method: "POST",
+      body: JSON.stringify({ answerStyle }),
+    });
+  }
+
   async end(retainHistory: boolean): Promise<void> {
     this.closed = true;
     if (this.reconnectTimer !== null) {

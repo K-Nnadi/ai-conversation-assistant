@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { answerStyleSchema } from "./answer-style";
 
 export const sessionModeSchema = z.enum([
   "interview_practice",
@@ -70,6 +71,7 @@ export const sessionConfigSchema = z.object({
   audioDeviceId: z.string().trim().max(240).nullable().optional(),
   interviewRole: z.string().trim().max(120).default(""),
   interviewRoleFamily: z.string().trim().max(120).default(""),
+  answerStyle: answerStyleSchema.default("talking_points"),
   captureConsent: captureConsentSchema.optional(),
 });
 export type SessionConfig = z.infer<typeof sessionConfigSchema>;

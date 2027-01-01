@@ -23,8 +23,21 @@ const SYSTEM_PROMPT = [
 ].join(" ");
 
 export function buildSystemPrompt(options: AnswerGenerateOptions): string {
+  const fullResponse = options.answerStyle === "full_response";
   if (isInterviewAnswer(options)) {
     const role = options.interviewRole?.trim();
+    if (fullResponse) {
+      return [
+        SYSTEM_PROMPT,
+        "This is an interview.",
+        interviewRoleGuidance(options.interviewRoleFamily ?? "", role ?? ""),
+        "Write a first-person spoken answer the candidate can read and say out loud.",
+        "Make it specific: name relevant employers, duties, projects, outcomes, and years from the reference material.",
+        "Tailor the emphasis to the target role and field.",
+        "Write one or two short paragraphs in complete sentences.",
+        "Do not use a bullet list or numbered list.",
+      ].join(" ");
+    }
     return [
       SYSTEM_PROMPT,
       "This is an interview.",
@@ -34,6 +47,14 @@ export function buildSystemPrompt(options: AnswerGenerateOptions): string {
       "Tailor the emphasis to the target role and field.",
       "Use 3 to 5 points. Put each point on its own line, starting with '- '.",
       "Each point should be one sentence. Do not write a long paragraph.",
+    ].join(" ");
+  }
+  if (fullResponse) {
+    return [
+      SYSTEM_PROMPT,
+      "Write a concise spoken reply in complete sentences the user can say.",
+      "Keep it to one or two short paragraphs.",
+      "Do not use a bullet list or numbered list.",
     ].join(" ");
   }
   return [
@@ -49,6 +70,13 @@ function isInterviewAnswer(options: AnswerGenerateOptions): boolean {
     options.sessionMode === "interview_practice" ||
     options.sessionMode === "live_assistance"
   );
+}
+
+function answerTokenLimit(options: AnswerGenerateOptions): number {
+  if (options.answerStyle === "full_response") {
+    return isInterviewAnswer(options) ? 900 : 500;
+  }
+  return isInterviewAnswer(options) ? 700 : 350;
 }
 
 export class OpenAiAnswerProvider implements AnswerProvider {
@@ -71,7 +99,7 @@ export class OpenAiAnswerProvider implements AnswerProvider {
         stream: true,
         stream_options: { include_usage: true },
         temperature: isInterviewAnswer(options) ? 0.5 : 0.4,
-        max_tokens: isInterviewAnswer(options) ? 700 : 350,
+        max_tokens: answerTokenLimit(options),
         messages: [
           { role: "system", content: buildSystemPrompt(options) },
           { role: "user", content: buildUserPrompt(options) },

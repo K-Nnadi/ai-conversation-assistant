@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { sessionModeSchema, sessionStatusSchema } from "@conversation-assistant/shared";
+import {
+  answerStyleSchema,
+  sessionModeSchema,
+  sessionStatusSchema,
+} from "@conversation-assistant/shared";
 
 export const sessionEventNameSchema = z.enum([
   "session.started",
@@ -78,6 +82,7 @@ export const sessionEventPayloadSchema = z.discriminatedUnion("type", [
     type: z.literal("answer.started"),
     answerId: z.string(),
     questionId: z.string(),
+    answerStyle: answerStyleSchema.optional(),
   }),
   z.object({
     type: z.literal("answer.delta"),
@@ -100,6 +105,7 @@ export const sessionEventPayloadSchema = z.discriminatedUnion("type", [
       )
       .optional(),
     knowledgeMissing: z.boolean().optional(),
+    answerStyle: answerStyleSchema.optional(),
   }),
   z.object({
     type: z.literal("session.usage.updated"),

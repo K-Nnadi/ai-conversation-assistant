@@ -47,9 +47,11 @@ class FakeProvider implements TranscriptionProvider {
 class FakeAnswerProvider implements AnswerProvider {
   readonly name = "fake-answer";
   calls = 0;
+  lastOptions: AnswerGenerateOptions | null = null;
 
   async generate(options: AnswerGenerateOptions): Promise<AnswerResult> {
     this.calls += 1;
+    this.lastOptions = options;
     options.onDelta("Start with ");
     options.onDelta("the tradeoff.");
     return { text: "Start with the tradeoff.", tokens: 9 };
@@ -255,6 +257,37 @@ describe("session hub", () => {
         .replay(created.id, "user_1", 0)
         .some((event) => event.payload.type === "answer.completed"),
     ).toBe(true);
+  });
+
+  test("uses the selected answer style for the next generated reply", async () => {
+    const answers = new FakeAnswerProvider();
+    const hub = new SessionHub(null, () => new FakeProvider(), () => answers);
+    const created = await hub.createSession("user_1", "Dev", config);
+    expect(created.config.answerStyle).toBe("talking_points");
+    await hub.start(created.id, "user_1");
+    await hub.setAnswerStyle(created.id, "user_1", { answerStyle: "full_response" });
+    await hub.ingestAudio(
+      created.id,
+      "user_1",
+      1,
+      Buffer.from(new Uint8Array(3200)).toString("base64"),
+    );
+    await hub.requestReply(created.id, "user_1");
+    expect(answers.lastOptions?.answerStyle).toBe("full_response");
+    const started = hub
+      .replay(created.id, "user_1", 0)
+      .find((event) => event.payload.type === "answer.started");
+    expect(started?.payload.type).toBe("answer.started");
+    if (started?.payload.type === "answer.started") {
+      expect(started.payload.answerStyle).toBe("full_response");
+    }
+    const completed = hub
+      .replay(created.id, "user_1", 0)
+      .find((event) => event.payload.type === "answer.completed");
+    expect(completed?.payload.type).toBe("answer.completed");
+    if (completed?.payload.type === "answer.completed") {
+      expect(completed.payload.answerStyle).toBe("full_response");
+    }
   });
 
   test("shows a missing-key error instead of inventing a reply", async () => {

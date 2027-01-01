@@ -51,6 +51,7 @@ export interface AnswerGenerateOptions {
   sessionMode?: string;
   interviewRole?: string;
   interviewRoleFamily?: string;
+  answerStyle?: "talking_points" | "full_response";
   onDelta: (delta: string) => void;
   signal?: AbortSignal;
 }

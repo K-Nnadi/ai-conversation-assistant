@@ -41,6 +41,14 @@ export {
   type HistoryTurnQuestion,
 } from "./history-turns";
 export { talkingPointsFromAnswer } from "./talking-points";
+export {
+  ANSWER_STYLE_LABELS,
+  DEFAULT_ANSWER_STYLE,
+  answerCardTitle,
+  answerStyleSchema,
+  parseAnswerStyle,
+  type AnswerStyle,
+} from "./answer-style";
 export { clampMeter, computeLevel, type LevelReading } from "./audio";
 export {
   TRANSCRIPT_CHANNELS,

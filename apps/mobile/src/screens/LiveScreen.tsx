@@ -1,7 +1,20 @@
-import { talkingPointsFromAnswer } from "@conversation-assistant/shared";
+import {
+  ANSWER_STYLE_LABELS,
+  answerCardTitle,
+  parseAnswerStyle,
+  talkingPointsFromAnswer,
+  type AnswerStyle,
+} from "@conversation-assistant/shared";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, Text, View } from "react-native";
-import { getSession, replayEvents, TOKEN_KEY, type SessionSummary } from "../api";
+import {
+  getSession,
+  replayEvents,
+  setSessionAnswerStyle,
+  TOKEN_KEY,
+  type SessionSummary,
+} from "../api";
+import { loadAnswerStyle, saveAnswerStyle } from "../answer-style";
 import {
   CompanionClient,
   type ConnectionState,
@@ -26,6 +39,10 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [title, setTitle] = useState(session.config.name || "Live session");
   const [pane, setPane] = useState<"answers" | "transcript">("answers");
+  const [answerStyle, setAnswerStyle] = useState<AnswerStyle>(
+    parseAnswerStyle(session.config.answerStyle),
+  );
+  const [styleError, setStyleError] = useState<string | null>(null);
   const clientRef = useRef<CompanionClient | null>(null);
 
   useEffect(() => {
@@ -33,6 +50,10 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
     const cursorKey = `conversation-assistant.cursor.${session.id}`;
 
     void (async () => {
+      const storedStyle = await loadAnswerStyle();
+      if (!cancelled && !session.config.answerStyle) {
+        setAnswerStyle(storedStyle);
+      }
       const token = await readSecret(TOKEN_KEY);
       if (!token || cancelled) {
         setConnection("unauthorized");
@@ -61,6 +82,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
         const latest = await getSession(session.id);
         if (!cancelled) {
           setTitle(latest.config.name || title);
+          setAnswerStyle(parseAnswerStyle(latest.config.answerStyle));
           setLive((current) => ({
             ...current,
             desktopStatus:
@@ -93,7 +115,23 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
     };
   }, [session.id]);
 
+  async function handleAnswerStyle(next: AnswerStyle) {
+    setStyleError(null);
+    try {
+      await setSessionAnswerStyle(session.id, next);
+      setAnswerStyle(next);
+      await saveAnswerStyle(next);
+    } catch (error) {
+      setStyleError(
+        error instanceof Error
+          ? error.message
+          : "The desktop session could not change the reply style.",
+      );
+    }
+  }
+
   const answerText = live.answer.text || live.answer.draft;
+  const displayStyle = live.answer.answerId ? live.answer.answerStyle : answerStyle;
   const points = talkingPointsFromAnswer(answerText);
 
   return (
@@ -142,14 +180,46 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
             </Text>
           </View>
           <View style={styles.card}>
-            <Text style={[styles.label, { color: colors.accent }]}>
-              Suggested talking points
+            <Text style={[styles.label, { color: colors.accent }]}>Reply style</Text>
+            <View style={styles.row}>
+              {(["talking_points", "full_response"] as const).map((style) => (
+                <Pressable
+                  key={style}
+                  style={answerStyle === style ? styles.button : styles.secondaryButton}
+                  onPress={() => {
+                    void handleAnswerStyle(style);
+                  }}
+                >
+                  <Text
+                    style={
+                      answerStyle === style
+                        ? styles.buttonText
+                        : styles.secondaryButtonText
+                    }
+                  >
+                    {ANSWER_STYLE_LABELS[style]}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.muted}>
+              New replies use this style. The phone asks the desktop session to
+              change it.
             </Text>
-            {points.length === 0 ? (
+            {styleError ? <Text style={styles.dangerText}>{styleError}</Text> : null}
+          </View>
+          <View style={styles.card}>
+            <Text style={[styles.label, { color: colors.accent }]}>
+              {answerCardTitle(displayStyle)}
+            </Text>
+            {!answerText ? (
               <Text style={styles.muted}>
-                Talking points appear here when the desktop session generates an
-                answer.
+                {displayStyle === "full_response"
+                  ? "A full response appears here when the desktop session generates an answer."
+                  : "Talking points appear here when the desktop session generates an answer."}
               </Text>
+            ) : displayStyle === "full_response" ? (
+              <Text style={styles.body}>{answerText}</Text>
             ) : (
               points.map((point, index) => (
                 <Text key={`${index}-${point}`} style={styles.body}>
@@ -157,6 +227,12 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
                 </Text>
               ))
             )}
+            {live.answer.answerId && live.answer.answerStyle !== answerStyle ? (
+              <Text style={styles.muted}>
+                This answer used {ANSWER_STYLE_LABELS[live.answer.answerStyle].toLowerCase()}.
+                The next reply will use {ANSWER_STYLE_LABELS[answerStyle].toLowerCase()}.
+              </Text>
+            ) : null}
             {live.answer.sources.length > 0 ? (
               <Text style={styles.muted}>
                 Sources: {live.answer.sources.map((source) => source.title).join(", ")}

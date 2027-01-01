@@ -132,4 +132,28 @@ describe("transcript UI state", () => {
     expect(completed.answer.text).toBe("Start with the tradeoff, then the timeout.");
     expect(completed.answer.draft).toBe("Start with the tradeoff, then the timeout.");
   });
+
+  test("keeps the generated answer style for display", () => {
+    const started = applySessionEvent(
+      emptyTranscriptState,
+      event(1, {
+        type: "answer.started",
+        answerId: "a_1",
+        questionId: "q_1",
+        answerStyle: "full_response",
+      }),
+    );
+    expect(started.answer.answerStyle).toBe("full_response");
+
+    const completed = applySessionEvent(
+      started,
+      event(2, {
+        type: "answer.completed",
+        answerId: "a_1",
+        text: "Start with the tradeoff, then name the timeout.",
+        answerStyle: "full_response",
+      }),
+    );
+    expect(completed.answer.answerStyle).toBe("full_response");
+  });
 });

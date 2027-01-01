@@ -117,4 +117,25 @@ describe("companion live state", () => {
     expect(completedAgain.answer.text).toBe("Keep the timeout bounded.");
     expect(completedAgain.lastSequence).toBe(3);
   });
+
+  test("keeps a full-response answer in the style the desktop generated", () => {
+    const state = applySessionEvents(emptyLiveState, [
+      envelope(1, {
+        type: "answer.started",
+        answerId: "a1",
+        questionId: "q1",
+        answerStyle: "full_response",
+      }),
+      envelope(2, {
+        type: "answer.completed",
+        answerId: "a1",
+        text: "Start with the tradeoff, then name the timeout.",
+        answerStyle: "full_response",
+      }),
+    ]);
+    expect(state.answer.answerStyle).toBe("full_response");
+    expect(state.answer.text).toBe(
+      "Start with the tradeoff, then name the timeout.",
+    );
+  });
 });

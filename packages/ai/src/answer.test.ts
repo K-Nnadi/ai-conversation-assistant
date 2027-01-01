@@ -37,6 +37,47 @@ describe("answer prompts", () => {
     expect(prompt).toContain("first-person talking points");
   });
 
+  test("asks talking-point replies to stay as glanceable bullets", () => {
+    const prompt = buildSystemPrompt({
+      question: "How do you handle retries?",
+      transcriptContext: [],
+      sessionMode: "technical_qa",
+      answerStyle: "talking_points",
+      onDelta: () => undefined,
+    });
+    expect(prompt).toContain("3 to 5 points");
+    expect(prompt).toContain("starting with '- '");
+    expect(prompt).not.toContain("Do not use a bullet list");
+  });
+
+  test("asks full-response replies to be spoken prose", () => {
+    const prompt = buildSystemPrompt({
+      question: "How do you handle retries?",
+      transcriptContext: [],
+      sessionMode: "technical_qa",
+      answerStyle: "full_response",
+      onDelta: () => undefined,
+    });
+    expect(prompt).toContain("complete sentences");
+    expect(prompt).toContain("Do not use a bullet list");
+    expect(prompt).not.toContain("3 to 5 points");
+  });
+
+  test("asks interview full responses to stay first-person prose", () => {
+    const prompt = buildSystemPrompt({
+      question: "Tell me about yourself.",
+      transcriptContext: [],
+      sessionMode: "interview_practice",
+      interviewRole: "Backend engineer",
+      answerStyle: "full_response",
+      onDelta: () => undefined,
+    });
+    expect(prompt).toContain("Backend engineer");
+    expect(prompt).toContain("first-person spoken answer");
+    expect(prompt).toContain("Do not use a bullet list");
+    expect(prompt).not.toContain("3 to 5 points");
+  });
+
   test("adapts interview answers to a non-software role", () => {
     const prompt = buildSystemPrompt({
       question: "Tell me about yourself.",

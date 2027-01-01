@@ -1,4 +1,8 @@
 import type { SessionEventEnvelope } from "@conversation-assistant/realtime-protocol";
+import {
+  parseAnswerStyle,
+  type AnswerStyle,
+} from "@conversation-assistant/shared";
 
 export interface TranscriptLine {
   segmentId: string;
@@ -28,6 +32,7 @@ export interface AnswerViewState {
   streaming: boolean;
   sources: Array<{ sourceId: number; title: string; url: string | null }>;
   knowledgeMissing: boolean;
+  answerStyle: AnswerStyle;
 }
 
 export type DesktopCaptureStatus =
@@ -60,6 +65,7 @@ export const emptyAnswerState: AnswerViewState = {
   streaming: false,
   sources: [],
   knowledgeMissing: false,
+  answerStyle: "talking_points",
 };
 
 export const emptyLiveState: LiveViewState = {
@@ -187,6 +193,7 @@ export function applySessionEvent(
           streaming: true,
           sources: [],
           knowledgeMissing: false,
+          answerStyle: parseAnswerStyle(event.payload.answerStyle),
         },
       };
     case "answer.delta":
@@ -216,6 +223,9 @@ export function applySessionEvent(
           streaming: false,
           sources: event.payload.sources ?? [],
           knowledgeMissing: event.payload.knowledgeMissing === true,
+          answerStyle: parseAnswerStyle(
+            event.payload.answerStyle ?? next.answer.answerStyle,
+          ),
         },
       };
     case "session.usage.updated":

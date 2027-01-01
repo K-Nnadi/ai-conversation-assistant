@@ -38,6 +38,7 @@ describe("session config", () => {
     expect(parsed.knowledgeSourceIds).toEqual([]);
     expect(parsed.interviewRole).toBe("");
     expect(parsed.interviewRoleFamily).toBe("");
+    expect(parsed.answerStyle).toBe("talking_points");
     expect(parsed.captureConsent).toBeUndefined();
   });
 

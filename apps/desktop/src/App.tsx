@@ -9,7 +9,13 @@ import {
   Title,
   useMantineColorScheme,
 } from "@mantine/core";
-import { clampMeter, talkingPointsFromAnswer } from "@conversation-assistant/shared";
+import {
+  ANSWER_STYLE_LABELS,
+  answerCardTitle,
+  clampMeter,
+  talkingPointsFromAnswer,
+  type AnswerStyle,
+} from "@conversation-assistant/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   closeOverlay,
@@ -30,6 +36,7 @@ import {
   type EntitlementSnapshot,
 } from "./billing-client";
 import { attachSessionSource, createDraft, updateDraft } from "./api";
+import { loadAnswerStyle, saveAnswerStyle } from "./answer-style";
 import { HistoryPanel } from "./HistoryPanel";
 import { PreparePanel } from "./PreparePanel";
 import { loadPrepState, savePrepState, type PrepState } from "./prep-state";
@@ -100,6 +107,7 @@ export function App() {
   const [view, setView] = useState<"live" | "prepare" | "history">("live");
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [livePane, setLivePane] = useState<"answers" | "transcript">("answers");
+  const [answerStyle, setAnswerStyle] = useState<AnswerStyle>(() => loadAnswerStyle());
   const [prep, setPrep] = useState<PrepState>(() => loadPrepState());
   const prepRef = useRef(prep);
   prepRef.current = prep;
@@ -224,6 +232,7 @@ export function App() {
         translationMode: currentPrep.translationMode,
         interviewRole: currentPrep.interviewRole,
         interviewRoleFamily: currentPrep.interviewRoleFamily,
+        answerStyle,
         recordAudio: currentPrep.recordAudio,
         proceedWithoutFailedSources: currentPrep.proceedWithoutFailedSources,
         proceedWithoutContext: currentPrep.proceedWithoutContext,
@@ -299,6 +308,20 @@ export function App() {
     await run(async () => {
       await clientRef.current?.reply();
     });
+  }
+
+  async function handleAnswerStyle(next: AnswerStyle) {
+    setAnswerStyle(next);
+    saveAnswerStyle(next);
+    if (!clientRef.current) {
+      return;
+    }
+    try {
+      await clientRef.current.setAnswerStyle(next);
+    } catch (error) {
+      logDesktopError("answer style update failed", { error });
+      setSessionError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   async function handleClose() {
@@ -608,9 +631,49 @@ export function App() {
                       </p>
                     )}
                   </section>
-                  <section className="live-card" aria-label="Suggested talking points">
+                  <section className="live-card" aria-label="Reply style">
+                    <div className="card-kicker">Reply style</div>
+                    <div
+                      className="style-toggle"
+                      role="radiogroup"
+                      aria-label="Choose talking points or a full response"
+                    >
+                      {(["talking_points", "full_response"] as const).map((style) => (
+                        <button
+                          key={style}
+                          type="button"
+                          role="radio"
+                          className={answerStyle === style ? "is-active" : ""}
+                          aria-checked={answerStyle === style}
+                          onClick={() => {
+                            void handleAnswerStyle(style);
+                          }}
+                        >
+                          {ANSWER_STYLE_LABELS[style]}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="empty-line">
+                      New replies use this style. Talking points stay glanceable.
+                      A full response is written prose.
+                    </p>
+                  </section>
+                  <section
+                    className="live-card"
+                    aria-label={answerCardTitle(
+                      transcript.answer.answerId
+                        ? transcript.answer.answerStyle
+                        : answerStyle,
+                    )}
+                  >
                     <div className="card-kicker-row">
-                      <div className="card-kicker">Suggested talking points</div>
+                      <div className="card-kicker">
+                        {answerCardTitle(
+                          transcript.answer.answerId
+                            ? transcript.answer.answerStyle
+                            : answerStyle,
+                        )}
+                      </div>
                       <button
                         type="button"
                         className="reply-button"
@@ -624,20 +687,36 @@ export function App() {
                         Reply
                       </button>
                     </div>
-                    <TalkingPoints
+                    <AnswerBody
                       text={
                         transcript.answer.streaming
                           ? transcript.answer.draft
                           : transcript.answer.text || transcript.answer.draft
                       }
+                      style={
+                        transcript.answer.answerId
+                          ? transcript.answer.answerStyle
+                          : answerStyle
+                      }
                       streaming={transcript.answer.streaming}
                       empty={
                         transcript.error
                           ? transcript.error
-                          : "Generated talking points need an OpenAI key on this machine."
+                          : answerStyle === "full_response"
+                            ? "A generated full response needs an OpenAI key on this machine."
+                            : "Generated talking points need an OpenAI key on this machine."
                       }
                       error={Boolean(transcript.error) && !transcript.answer.draft}
                     />
+                    {transcript.answer.answerId &&
+                    transcript.answer.answerStyle !== answerStyle ? (
+                      <p className="empty-line">
+                        This answer used{" "}
+                        {ANSWER_STYLE_LABELS[transcript.answer.answerStyle].toLowerCase()}.
+                        The next reply will use{" "}
+                        {ANSWER_STYLE_LABELS[answerStyle].toLowerCase()}.
+                      </p>
+                    ) : null}
                     {!transcript.answer.streaming &&
                     transcript.answer.sources.length > 0 ? (
                       <div className="source-row" aria-label="Sources">
@@ -926,17 +1005,29 @@ export function App() {
   );
 }
 
-function TalkingPoints({
+function AnswerBody({
   text,
+  style,
   streaming,
   empty,
   error,
 }: {
   text: string;
+  style: AnswerStyle;
   streaming: boolean;
   empty: string;
   error: boolean;
 }) {
+  if (!text.trim()) {
+    return <p className={error ? "empty-line is-error" : "empty-line"}>{empty}</p>;
+  }
+  if (style === "full_response") {
+    return (
+      <p className="full-response" aria-busy={streaming}>
+        {text.trim()}
+      </p>
+    );
+  }
   const points = talkingPointsFromAnswer(text);
   if (points.length === 0) {
     return <p className={error ? "empty-line is-error" : "empty-line"}>{empty}</p>;

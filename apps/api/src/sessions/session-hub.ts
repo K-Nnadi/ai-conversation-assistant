@@ -15,6 +15,7 @@ import {
   type SessionEventPayload,
 } from "@conversation-assistant/realtime-protocol";
 import {
+  answerStyleSchema,
   audioMsFromPcm16leBytes,
   captureConsentSchema,
   isInterviewMode,
@@ -274,6 +275,7 @@ export class SessionHub {
             typeof row.interview_role_family === "string"
               ? row.interview_role_family
               : "",
+          answerStyle: row.answer_style ?? "talking_points",
           captureConsent: parseJsonValue(row.capture_consent) ?? undefined,
         });
         const lifecycle = (row.lifecycle as SessionLifecycle) ?? "draft";
@@ -466,6 +468,28 @@ export class SessionHub {
     session.lifecycle = "active";
     await this.ensureTranscription(session);
     this.publish(session, { type: "session.resumed", status: "capturing" });
+    await this.persistSession(session);
+    return this.publicSession(session);
+  }
+
+  async setAnswerStyle(
+    sessionId: EntityId,
+    userId: string,
+    rawStyle: unknown,
+  ): Promise<LiveSession> {
+    const session = this.requireOwned(sessionId, userId);
+    if (session.status === "ended") {
+      throw new Error("Answer style can only be changed before the session ends");
+    }
+    const answerStyle = answerStyleSchema.parse(
+      typeof rawStyle === "object" && rawStyle !== null && "answerStyle" in rawStyle
+        ? (rawStyle as { answerStyle?: unknown }).answerStyle
+        : rawStyle,
+    );
+    session.config = {
+      ...session.config,
+      answerStyle,
+    };
     await this.persistSession(session);
     return this.publicSession(session);
   }
@@ -685,10 +709,12 @@ export class SessionHub {
     }
 
     const answerId = randomUUID();
+    const answerStyle = session.config.answerStyle ?? "talking_points";
     this.publish(session, {
       type: "answer.started",
       answerId,
       questionId,
+      answerStyle,
     });
 
     try {
@@ -726,6 +752,7 @@ export class SessionHub {
         sessionMode: session.config.mode,
         interviewRole: session.config.interviewRole,
         interviewRoleFamily: session.config.interviewRoleFamily,
+        answerStyle,
         signal: abort.signal,
         onDelta: (delta) => {
           if (
@@ -759,6 +786,7 @@ export class SessionHub {
         text: result.text,
         sources: knowledgeHits,
         knowledgeMissing,
+        answerStyle,
       });
       session.answerTokens += result.tokens;
       this.emitUsage(session);

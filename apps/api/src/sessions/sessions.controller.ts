@@ -273,6 +273,24 @@ export class SessionsController {
     }
   }
 
+  @Post("/:id/answer-style")
+  async answerStyle(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    try {
+      const user = this.requireUser(authorization);
+      return await this.sessions.setAnswerStyle(
+        parseEntityId(id),
+        user.id,
+        body ?? {},
+      );
+    } catch (error) {
+      throw this.toHttp(error);
+    }
+  }
+
   @Post("/:id/reply")
   async reply(
     @Headers("authorization") authorization: string | undefined,
