@@ -2,6 +2,7 @@ import {
   SESSION_MODE_LABELS,
   formatSessionWhen,
   historyPage,
+  pairHistoryTurns,
   type SessionMode,
 } from "@conversation-assistant/shared";
 import { useEffect, useState } from "react";
@@ -199,31 +200,53 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
             ))
           )}
 
-          <Text style={styles.label}>Questions</Text>
-          {selected.questions.length === 0 ? (
-            <Text style={styles.muted}>No questions were saved.</Text>
+          <Text style={styles.label}>Conversation</Text>
+          {selected.questions.length === 0 && selected.answers.length === 0 ? (
+            <Text style={styles.muted}>No questions or answers were saved.</Text>
           ) : (
-            selected.questions.map((question) => (
-              <Text key={question.questionId} style={styles.body}>
-                {question.text}
-              </Text>
-            ))
-          )}
-
-          <Text style={styles.label}>Answers</Text>
-          {selected.answers.length === 0 ? (
-            <Text style={styles.muted}>No AI-generated answers were saved.</Text>
-          ) : (
-            selected.answers.map((answer) => (
-              <View key={answer.answerId}>
-                <Text style={styles.body}>{answer.text}</Text>
-                {answer.sources.map((source) => (
-                  <Text key={`${answer.answerId}-${source.sourceId}`} style={styles.muted}>
-                    Source: {source.title}
-                  </Text>
-                ))}
-              </View>
-            ))
+            pairHistoryTurns(selected.questions, selected.answers).map(
+              (turn, index) => (
+                <View
+                  key={
+                    turn.question?.questionId ??
+                    turn.answers[0]?.answerId ??
+                    String(index)
+                  }
+                  style={styles.chatTurn}
+                >
+                  <View style={[styles.chatRow, styles.chatIncoming]}>
+                    <Text style={[styles.chatBubble, styles.chatIncomingBubble]}>
+                      {turn.question?.text ??
+                        "No question was saved for this answer."}
+                    </Text>
+                  </View>
+                  {turn.answers.length === 0 ? (
+                    <Text style={[styles.muted, styles.chatNote]}>
+                      No answer was saved.
+                    </Text>
+                  ) : (
+                    turn.answers.map((answer) => (
+                      <View
+                        key={answer.answerId}
+                        style={[styles.chatRow, styles.chatOutgoing]}
+                      >
+                        <Text style={[styles.chatBubble, styles.chatOutgoingBubble]}>
+                          {answer.text}
+                        </Text>
+                        {answer.sources.map((source) => (
+                          <Text
+                            key={`${answer.answerId}-${source.sourceId}`}
+                            style={styles.muted}
+                          >
+                            Source: {source.title}
+                          </Text>
+                        ))}
+                      </View>
+                    ))
+                  )}
+                </View>
+              ),
+            )
           )}
 
           <Text style={styles.label}>Attached sources</Text>

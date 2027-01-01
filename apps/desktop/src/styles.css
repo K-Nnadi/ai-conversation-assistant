@@ -252,6 +252,54 @@ body {
   line-height: 1.35;
 }
 
+.history-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.history-chat:last-child {
+  margin-bottom: 0;
+}
+
+.history-chat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 82%;
+}
+
+.history-chat-row.incoming {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.history-chat-row.outgoing {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.history-chat-bubble {
+  margin: 0;
+  padding: 8px 12px;
+  line-height: 1.35;
+}
+
+.history-chat-bubble.incoming {
+  border-radius: 18px 18px 18px 6px;
+  background: rgba(142, 142, 147, 0.28);
+}
+
+.history-chat-bubble.outgoing {
+  border-radius: 18px 18px 6px 18px;
+  background: rgba(10, 132, 255, 0.28);
+}
+
+.history-chat-note {
+  align-self: flex-end;
+}
+
 .action-dock {
   padding: 10px 14px 14px;
   border-top: 1px solid rgba(127, 127, 127, 0.16);

@@ -34,6 +34,12 @@ export {
   formatSessionWhen,
   historyPage,
 } from "./history-list";
+export {
+  pairHistoryTurns,
+  type HistoryTurn,
+  type HistoryTurnAnswer,
+  type HistoryTurnQuestion,
+} from "./history-turns";
 export { clampMeter, computeLevel, type LevelReading } from "./audio";
 export {
   TRANSCRIPT_CHANNELS,

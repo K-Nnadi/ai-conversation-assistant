@@ -3,6 +3,7 @@ import {
   SESSION_MODE_LABELS,
   formatSessionWhen,
   historyPage,
+  pairHistoryTurns,
   type SessionMode,
 } from "@conversation-assistant/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -339,33 +340,54 @@ export function HistoryPanel() {
                 </Text>
               ))}
             </Section>
-            <Section title="Questions" empty="No questions were saved.">
-              {selected.questions.map((question) => (
-                <Text key={question.questionId} size="sm">
-                  {question.text}
-                </Text>
-              ))}
-            </Section>
-            <Section title="Answers" empty="No AI-generated answers were saved.">
-              {selected.answers.map((answer) => (
-                <div key={answer.answerId}>
-                  <Text size="sm" className="answer-bubble">
-                    {answer.text}
-                  </Text>
-                  {answer.sources.length > 0 ? (
-                    answer.sources.map((source) => (
-                      <Text key={`${answer.answerId}-${source.sourceId}`} size="xs" c="dimmed">
-                        Source: {source.title}
-                        {source.url ? ` · ${source.url}` : ""}
+            <Section
+              title="Conversation"
+              empty="No questions or answers were saved."
+            >
+              {pairHistoryTurns(selected.questions, selected.answers).map(
+                (turn, index) => (
+                  <div
+                    key={turn.question?.questionId ?? turn.answers[0]?.answerId ?? index}
+                    className="history-chat"
+                  >
+                    <div className="history-chat-row incoming">
+                      <Text size="sm" className="history-chat-bubble incoming">
+                        {turn.question?.text ??
+                          "No question was saved for this answer."}
                       </Text>
-                    ))
-                  ) : answer.knowledgeMissing ? (
-                    <Text size="xs" c="dimmed">
-                      Selected knowledge did not contain evidence for this answer.
-                    </Text>
-                  ) : null}
-                </div>
-              ))}
+                    </div>
+                    {turn.answers.length === 0 ? (
+                      <Text size="xs" c="dimmed" className="history-chat-note">
+                        No answer was saved.
+                      </Text>
+                    ) : (
+                      turn.answers.map((answer) => (
+                        <div key={answer.answerId} className="history-chat-row outgoing">
+                          <Text size="sm" className="history-chat-bubble outgoing">
+                            {answer.text}
+                          </Text>
+                          {answer.sources.length > 0 ? (
+                            answer.sources.map((source) => (
+                              <Text
+                                key={`${answer.answerId}-${source.sourceId}`}
+                                size="xs"
+                                c="dimmed"
+                              >
+                                Source: {source.title}
+                                {source.url ? ` · ${source.url}` : ""}
+                              </Text>
+                            ))
+                          ) : answer.knowledgeMissing ? (
+                            <Text size="xs" c="dimmed">
+                              Selected knowledge did not contain evidence for this answer.
+                            </Text>
+                          ) : null}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ),
+              )}
             </Section>
             <Section title="Attached sources" empty="No sources were attached.">
               {selected.sources.map((source) => (

@@ -101,4 +101,39 @@ export const styles = StyleSheet.create({
     gap: 8,
     flexWrap: "wrap",
   },
+  chatTurn: {
+    gap: 8,
+    marginBottom: 8,
+  },
+  chatRow: {
+    maxWidth: "82%",
+    gap: 4,
+  },
+  chatIncoming: {
+    alignSelf: "flex-start",
+  },
+  chatOutgoing: {
+    alignSelf: "flex-end",
+  },
+  chatBubble: {
+    color: colors.text,
+    fontSize: 16,
+    lineHeight: 22,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    overflow: "hidden",
+  },
+  chatIncomingBubble: {
+    backgroundColor: "#2b3642",
+    borderRadius: 18,
+    borderBottomLeftRadius: 6,
+  },
+  chatOutgoingBubble: {
+    backgroundColor: "#1d4f86",
+    borderRadius: 18,
+    borderBottomRightRadius: 6,
+  },
+  chatNote: {
+    alignSelf: "flex-end",
+  },
 });
