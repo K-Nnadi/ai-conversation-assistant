@@ -136,4 +136,57 @@ export const styles = StyleSheet.create({
   chatNote: {
     alignSelf: "flex-end",
   },
+  tabRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  tab: {
+    flex: 1,
+    borderRadius: 999,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  tabActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  sourceRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    alignItems: "center",
+  },
+  sourceChip: {
+    color: colors.text,
+    fontSize: 13,
+    lineHeight: 18,
+    backgroundColor: "#243140",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    overflow: "hidden",
+  },
+  banner: {
+    backgroundColor: "#2a1d1d",
+    borderColor: colors.bad,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    gap: 8,
+  },
+  pointRow: {
+    flexDirection: "row",
+    gap: 8,
+    alignItems: "flex-start",
+  },
+  pointDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+    backgroundColor: colors.accent,
+    marginTop: 8,
+  },
 });

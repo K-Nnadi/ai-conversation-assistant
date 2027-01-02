@@ -18,7 +18,7 @@ export interface CompanionSocket {
   close(): void;
   addEventListener(
     type: "open" | "message" | "close" | "error",
-    listener: (event: { data?: unknown }) => void,
+    listener: (event: { data?: unknown; code?: number; reason?: string }) => void,
   ): void;
 }
 
@@ -41,7 +41,9 @@ export class CompanionClient {
   private lastSequence: number;
   private socket: CompanionSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private authTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  private failedConnects = 0;
   private createSocket: (url: string) => CompanionSocket;
   private onEvent: (event: SessionEventEnvelope) => void;
   private onStatus: (status: ConnectionState) => void;
@@ -72,10 +74,7 @@ export class CompanionClient {
 
   stop(): void {
     this.closed = true;
-    if (this.reconnectTimer !== null) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
+    this.clearTimers();
     this.socket?.close();
     this.socket = null;
     this.onStatus("idle");
@@ -86,7 +85,7 @@ export class CompanionClient {
       ? await this.fetchMissedEvents(this.lastSequence)
       : [];
     for (const raw of events) {
-      this.handleEvent(raw);
+      this.handleEvent(raw, false);
     }
     if (this.socket?.readyState === OPEN) {
       this.socket.send(
@@ -116,32 +115,54 @@ export class CompanionClient {
     this.onStatus(this.lastSequence > 0 ? "reconnecting" : "connecting");
     socket.addEventListener("open", () => {
       socket.send(JSON.stringify({ type: "auth", token: this.token }));
-      this.onStatus("connected");
+      this.clearAuthTimer();
+      this.authTimer = setTimeout(() => {
+        if (this.closed || this.socket !== socket || socket.readyState !== OPEN) {
+          return;
+        }
+        this.failedConnects = 0;
+        this.onStatus("connected");
+      }, 350);
     });
     socket.addEventListener("message", (event) => {
-      this.handleEvent(event.data);
+      this.handleEvent(event.data, true);
     });
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
       if (this.socket !== socket) {
         return;
       }
+      this.clearAuthTimer();
       if (this.closed) {
         this.onStatus("offline");
         return;
       }
-      this.onStatus("reconnecting");
+      if (event.code === 4401) {
+        this.closed = true;
+        this.onStatus("unauthorized");
+        return;
+      }
+      this.failedConnects += 1;
+      this.onStatus(this.failedConnects >= 2 ? "offline" : "reconnecting");
       this.reconnectTimer = setTimeout(() => this.connect(), 750);
     });
     socket.addEventListener("error", () => {
-      this.onStatus("reconnecting");
+      if (this.closed) {
+        return;
+      }
+      this.onStatus(this.failedConnects >= 1 ? "offline" : "reconnecting");
     });
   }
 
-  private handleEvent(raw: unknown): void {
+  private handleEvent(raw: unknown, fromSocket: boolean): void {
     try {
       const parsed = sessionEventEnvelopeSchema.parse(
         typeof raw === "string" ? JSON.parse(raw) : raw,
       );
+      if (fromSocket) {
+        this.failedConnects = 0;
+        this.clearAuthTimer();
+        this.onStatus("connected");
+      }
       if (parsed.sequence > 0 && parsed.sequence <= this.lastSequence) {
         return;
       }
@@ -156,7 +177,24 @@ export class CompanionClient {
         }
       }
     } catch {
-      this.onStatus("reconnecting");
+      if (fromSocket) {
+        this.onStatus("reconnecting");
+      }
+    }
+  }
+
+  private clearAuthTimer(): void {
+    if (this.authTimer !== null) {
+      clearTimeout(this.authTimer);
+      this.authTimer = null;
+    }
+  }
+
+  private clearTimers(): void {
+    this.clearAuthTimer();
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
   }
 }

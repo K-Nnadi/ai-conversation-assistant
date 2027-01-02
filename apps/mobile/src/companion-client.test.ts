@@ -8,7 +8,10 @@ import {
 class FakeSocket implements CompanionSocket {
   readyState = 0;
   sent: string[] = [];
-  private listeners = new Map<string, Array<(event: { data?: unknown }) => void>>();
+  private listeners = new Map<
+    string,
+    Array<(event: { data?: unknown; code?: number; reason?: string }) => void>
+  >();
 
   constructor(readonly url: string) {}
 
@@ -17,13 +20,17 @@ class FakeSocket implements CompanionSocket {
   }
 
   close(): void {
+    this.closeWith();
+  }
+
+  closeWith(code?: number, reason?: string): void {
     this.readyState = 3;
-    this.emit("close", {});
+    this.emit("close", { code, reason });
   }
 
   addEventListener(
     type: "open" | "message" | "close" | "error",
-    listener: (event: { data?: unknown }) => void,
+    listener: (event: { data?: unknown; code?: number; reason?: string }) => void,
   ): void {
     const current = this.listeners.get(type) ?? [];
     current.push(listener);
@@ -39,7 +46,10 @@ class FakeSocket implements CompanionSocket {
     this.emit("message", { data });
   }
 
-  private emit(type: string, event: { data?: unknown }): void {
+  private emit(
+    type: string,
+    event: { data?: unknown; code?: number; reason?: string },
+  ): void {
     for (const listener of this.listeners.get(type) ?? []) {
       listener(event);
     }
@@ -76,6 +86,7 @@ describe("companion client", () => {
     expect(first?.url).not.toContain("dev-token");
     first?.open();
     expect(first?.sent[0]).toBe(JSON.stringify({ type: "auth", token: "dev-token" }));
+    expect(statuses).not.toContain("connected");
     first?.message(
       JSON.stringify({
         sessionId: 1,
@@ -110,12 +121,39 @@ describe("companion client", () => {
       false,
     );
     expect(client.cursor).toBe(5);
+    expect(statuses).toContain("connected");
 
     first?.close();
     await Bun.sleep(800);
     const second = sockets[1];
     expect(second?.url).toContain("lastAcknowledgedSequence=5");
     expect(statuses).toContain("reconnecting");
+    client.stop();
+  });
+
+  test("stops following when the local API rejects the socket", async () => {
+    const sockets: FakeSocket[] = [];
+    const statuses: ConnectionState[] = [];
+    const client = new CompanionClient({
+      token: "dev-token",
+      sessionId: 1,
+      createSocket: (url) => {
+        const socket = new FakeSocket(url);
+        sockets.push(socket);
+        return socket;
+      },
+      onEvent: () => undefined,
+      onStatus: (status) => {
+        statuses.push(status);
+      },
+    });
+
+    client.start();
+    sockets[0]?.open();
+    sockets[0]?.closeWith(4401, "unauthorized");
+    await Bun.sleep(800);
+    expect(statuses).toContain("unauthorized");
+    expect(sockets).toHaveLength(1);
     client.stop();
   });
 });

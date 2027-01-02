@@ -7,7 +7,16 @@ import {
   type SessionMode,
 } from "@conversation-assistant/shared";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { describeApiFailure } from "../api-errors";
 import {
   deleteHistory,
   getHistory,
@@ -30,6 +39,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
   const [rename, setRename] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
   const paged = historyPage(sessions, page);
 
@@ -39,6 +49,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
       sort: "date",
     });
     setSessions(listed.sessions);
+    setError(null);
   }
 
   async function openSession(id: number) {
@@ -49,9 +60,14 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
 
   useEffect(() => {
     setPage(0);
-    void refresh().catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : String(loadError));
-    });
+    setLoading(true);
+    void refresh()
+      .catch((loadError: unknown) => {
+        setError(describeApiFailure(loadError));
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [query]);
 
   useEffect(() => {
@@ -59,7 +75,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
       return;
     }
     void openSession(initialSessionId).catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : String(loadError));
+      setError(describeApiFailure(loadError));
     });
   }, [initialSessionId]);
 
@@ -79,12 +95,40 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
         placeholderTextColor={colors.muted}
         onChangeText={setQuery}
       />
-      {!selected && error ? <Text style={styles.dangerText}>{error}</Text> : null}
+      {!selected && error ? (
+        <View style={styles.banner}>
+          <Text style={styles.dangerText}>{error}</Text>
+          <Pressable
+            style={styles.secondaryButton}
+            onPress={() => {
+              setLoading(true);
+              void refresh()
+                .catch((loadError: unknown) => {
+                  setError(describeApiFailure(loadError));
+                })
+                .finally(() => {
+                  setLoading(false);
+                });
+            }}
+          >
+            <Text style={styles.secondaryButtonText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {!selected && notice ? <Text style={styles.muted}>{notice}</Text> : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>Saved sessions</Text>
-        {sessions.length === 0 ? (
+        {loading ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <ActivityIndicator color={colors.accent} />
+            <Text style={styles.muted}>Loading saved sessions…</Text>
+          </View>
+        ) : error && sessions.length === 0 ? (
+          <Text style={styles.muted}>
+            History cannot be listed until the local API is reachable.
+          </Text>
+        ) : sessions.length === 0 ? (
           <Text style={styles.muted}>
             {query.trim() ? "No sessions match these filters." : "No saved sessions yet."}
           </Text>
@@ -98,9 +142,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
                   style={styles.secondaryButton}
                   onPress={() => {
                     void openSession(session.id).catch((loadError: unknown) => {
-                      setError(
-                        loadError instanceof Error ? loadError.message : String(loadError),
-                      );
+                      setError(describeApiFailure(loadError));
                     });
                   }}
                 >
@@ -163,11 +205,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
                   setNotice("Session renamed.");
                 })
                 .catch((renameError: unknown) => {
-                  setError(
-                    renameError instanceof Error
-                      ? renameError.message
-                      : String(renameError),
-                  );
+                  setError(describeApiFailure(renameError));
                 });
             }}
           >
@@ -278,11 +316,7 @@ export function HistoryScreen({ initialSessionId, onBack }: HistoryScreenProps) 
                   setNotice("Session deleted.");
                 })
                 .catch((deleteError: unknown) => {
-                  setError(
-                    deleteError instanceof Error
-                      ? deleteError.message
-                      : String(deleteError),
-                  );
+                  setError(describeApiFailure(deleteError));
                 });
             }}
           >

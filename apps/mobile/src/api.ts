@@ -1,3 +1,4 @@
+import { describeApiFailure } from "./api-errors";
 import { API_URL } from "./config";
 import { readSecret } from "./storage";
 
@@ -115,9 +116,9 @@ export interface HistoryDetail extends HistoryListItem {
 }
 
 export async function getAuthStatus(): Promise<AuthStatus> {
-  const response = await fetch(`${API_URL}/v1/auth`);
+  const response = await apiFetch("/v1/auth");
   if (!response.ok) {
-    throw new Error("Unable to read sign-in options from the API");
+    throw new Error(await readError(response, "Unable to read sign-in options from the API"));
   }
   return (await response.json()) as AuthStatus;
 }
@@ -126,13 +127,13 @@ export async function loginDevelopment(input: {
   displayName: string;
   userId: string;
 }): Promise<{ token: string; user: AuthUser; mode: string }> {
-  const response = await fetch(`${API_URL}/v1/auth/dev`, {
+  const response = await apiFetch("/v1/auth/dev", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
   });
   if (!response.ok) {
-    throw new Error("Development sign-in failed");
+    throw new Error(await readError(response, "Development sign-in failed"));
   }
   return (await response.json()) as {
     token: string;
@@ -156,7 +157,7 @@ export async function apiJson<T>(
   if (init.body !== undefined) {
     headers["content-type"] = "application/json";
   }
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await apiFetch(path, {
     ...init,
     headers,
   });
@@ -169,10 +170,21 @@ export async function apiJson<T>(
   return (await response.json()) as T;
 }
 
-async function readError(response: Response): Promise<string> {
+async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  try {
+    return await fetch(`${API_URL}${path}`, init);
+  } catch (error) {
+    throw new Error(describeApiFailure(error));
+  }
+}
+
+async function readError(
+  response: Response,
+  fallback = `API request failed: ${response.status}`,
+): Promise<string> {
   const text = await response.text();
   if (!text) {
-    return `API request failed: ${response.status}`;
+    return fallback;
   }
   try {
     const parsed = JSON.parse(text) as { message?: string | string[] };

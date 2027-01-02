@@ -5,6 +5,7 @@ import {
 import * as DocumentPicker from "expo-document-picker";
 import { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   Switch,
@@ -12,6 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { describeApiFailure } from "../api-errors";
 import {
   attachSessionSource,
   createDraft,
@@ -57,6 +59,7 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   function draftBody() {
     return {
@@ -119,7 +122,9 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
         const createdId = await ensureDraft();
         await refresh(createdId);
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : String(loadError));
+        setError(describeApiFailure(loadError));
+      } finally {
+        setLoading(false);
       }
     })();
     // Create or resume a saved draft. Preparation never starts capture.
@@ -133,9 +138,7 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
     try {
       await action();
     } catch (actionError) {
-      setError(
-        actionError instanceof Error ? actionError.message : String(actionError),
-      );
+      setError(describeApiFailure(actionError));
     } finally {
       setBusy(false);
     }
@@ -152,6 +155,21 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
         Preparation never starts audio capture, and this phone still does not use
         the microphone.
       </Text>
+      {loading ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <ActivityIndicator color={colors.accent} />
+          <Text style={styles.muted}>Loading this draft…</Text>
+        </View>
+      ) : null}
+      {busy && !loading ? (
+        <Text style={styles.muted}>Saving changes…</Text>
+      ) : null}
+      {error ? (
+        <View style={styles.banner}>
+          <Text style={styles.dangerText}>{error}</Text>
+        </View>
+      ) : null}
+      {notice ? <Text style={styles.muted}>{notice}</Text> : null}
 
       <Text style={styles.label}>Name</Text>
       <TextInput
@@ -433,8 +451,6 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
       >
         <Text style={styles.buttonText}>Mark ready</Text>
       </Pressable>
-      {notice ? <Text style={styles.muted}>{notice}</Text> : null}
-      {error ? <Text style={styles.dangerText}>{error}</Text> : null}
     </ScrollView>
   );
 }

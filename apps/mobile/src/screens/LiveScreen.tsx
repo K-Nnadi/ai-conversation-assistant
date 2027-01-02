@@ -8,7 +8,15 @@ import {
   type AnswerStyle,
 } from "@conversation-assistant/shared";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+import { describeApiFailure } from "../api-errors";
 import {
   getSession,
   replayEvents,
@@ -22,8 +30,14 @@ import {
   type ConnectionState,
 } from "../companion-client";
 import {
+  connectionLabel,
+  emptyQuestionCopy,
+  emptyTranscriptCopy,
+  liveDesktopStatusLabel,
+  PHONE_NOT_LISTENING,
+} from "../companion-copy";
+import {
   applySessionEvent,
-  desktopCaptureLabel,
   emptyLiveState,
   transcriptAnswerForQuestion,
   showAnswerStyle,
@@ -47,6 +61,8 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
     parseAnswerStyle(session.config.answerStyle),
   );
   const [styleError, setStyleError] = useState<string | null>(null);
+  const [followError, setFollowError] = useState<string | null>(null);
+  const [booting, setBooting] = useState(true);
   const clientRef = useRef<CompanionClient | null>(null);
 
   useEffect(() => {
@@ -61,6 +77,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
       const token = await readSecret(TOKEN_KEY);
       if (!token || cancelled) {
         setConnection("unauthorized");
+        setBooting(false);
         return;
       }
       const stored = await readJson<{ sequence: number }>(cursorKey);
@@ -87,6 +104,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
         if (!cancelled) {
           setTitle(latest.config.name || title);
           setAnswerStyle(parseAnswerStyle(latest.config.answerStyle));
+          setFollowError(null);
           setLive((current) => ({
             ...current,
             desktopStatus:
@@ -97,17 +115,22 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
                 : current.desktopStatus,
           }));
         }
-      } catch {
-        // The socket can still deliver events if the HTTP catch-up fails.
+      } catch (error) {
+        if (!cancelled) {
+          setFollowError(describeApiFailure(error));
+        }
       }
       if (!cancelled) {
         client.start();
+        setBooting(false);
       }
     })();
 
     const appState = AppState.addEventListener("change", (next) => {
       if (next === "active") {
-        void clientRef.current?.catchUp();
+        void clientRef.current?.catchUp().catch((error: unknown) => {
+          setFollowError(describeApiFailure(error));
+        });
       }
     });
 
@@ -137,16 +160,17 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
       await saveAnswerStyle(next);
     } catch (error) {
       setStyleError(
-        error instanceof Error
-          ? error.message
-          : "The desktop session could not change the reply style.",
+        describeApiFailure(
+          error,
+          "The desktop session could not change the reply style.",
+        ),
       );
     }
   }
 
   const answerText = live.answer.text || live.answer.draft;
   const displayStyle = live.answer.answerId ? live.answer.answerStyle : answerStyle;
-  const points = talkingPointsFromAnswer(answerText);
+  const connected = connection === "connected";
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -157,16 +181,34 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
       <Text style={styles.subtitle}>{title}</Text>
       <View style={styles.card}>
         <Text style={styles.label}>Companion</Text>
-        <Text style={styles.body}>
-          Desktop connected. This phone is not listening and does not use the
-          microphone.
+        <Text style={styles.body}>{PHONE_NOT_LISTENING}</Text>
+        {booting || connection === "connecting" ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <ActivityIndicator color={colors.accent} />
+            <Text style={styles.muted}>{connectionLabel(connection)}</Text>
+          </View>
+        ) : (
+          <Text style={connected ? styles.muted : styles.dangerText}>
+            {connectionLabel(connection)}
+          </Text>
+        )}
+        <Text style={styles.muted}>
+          {liveDesktopStatusLabel(connection, live.desktopStatus)}
         </Text>
-        <Text style={styles.muted}>{desktopCaptureLabel(live.desktopStatus)}</Text>
-        <Text style={styles.muted}>{connectionLabel(connection)}</Text>
+        {live.usageAudioMs > 0 ? (
+          <Text style={styles.muted}>
+            Desktop audio metered {formatClock(live.usageAudioMs)}
+          </Text>
+        ) : null}
       </View>
-      <View style={styles.row}>
+      {followError ? (
+        <View style={styles.banner}>
+          <Text style={styles.dangerText}>{followError}</Text>
+        </View>
+      ) : null}
+      <View style={styles.tabRow}>
         <Pressable
-          style={pane === "answers" ? styles.button : styles.secondaryButton}
+          style={[styles.tab, pane === "answers" ? styles.tabActive : null]}
           onPress={() => setPane("answers")}
         >
           <Text style={pane === "answers" ? styles.buttonText : styles.secondaryButtonText}>
@@ -174,7 +216,7 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
           </Text>
         </Pressable>
         <Pressable
-          style={pane === "transcript" ? styles.button : styles.secondaryButton}
+          style={[styles.tab, pane === "transcript" ? styles.tabActive : null]}
           onPress={() => setPane("transcript")}
         >
           <Text
@@ -190,16 +232,16 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
           <View style={styles.card}>
             <Text style={[styles.label, { color: colors.accent }]}>Detected question</Text>
             <Text style={[styles.body, { fontSize: 22, lineHeight: 28 }]}>
-              {live.question?.text ?? "Waiting for a question from the desktop session."}
+              {live.question?.text ?? emptyQuestionCopy(connection)}
             </Text>
           </View>
           <View style={styles.card}>
             <Text style={[styles.label, { color: colors.accent }]}>Reply style</Text>
-            <View style={styles.row}>
+            <View style={styles.tabRow}>
               {(["talking_points", "full_response"] as const).map((style) => (
                 <Pressable
                   key={style}
-                  style={answerStyle === style ? styles.button : styles.secondaryButton}
+                  style={[styles.tab, answerStyle === style ? styles.tabActive : null]}
                   onPress={() => {
                     void handleAnswerStyle(style);
                   }}
@@ -218,7 +260,9 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
             </View>
             <Text style={styles.muted}>
               Switching style asks the desktop session to generate the other
-              version for the current question. The phone is not listening.
+              version for the current question. Both styles are detailed enough
+              to speak. Talking points stay in bullets. A full response is
+              written prose. The phone is not listening.
             </Text>
             {styleError ? <Text style={styles.dangerText}>{styleError}</Text> : null}
           </View>
@@ -226,27 +270,28 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
             <Text style={[styles.label, { color: colors.accent }]}>
               {answerCardTitle(displayStyle)}
             </Text>
-            {!answerText ? (
-              <Text style={styles.muted}>
-                {displayStyle === "full_response"
+            <AnswerBody
+              text={answerText}
+              style={displayStyle}
+              streaming={live.answer.streaming}
+              empty={
+                displayStyle === "full_response"
                   ? "A full response appears here when the desktop session generates an answer."
-                  : "Talking points appear here when the desktop session generates an answer."}
-              </Text>
-            ) : displayStyle === "full_response" ? (
-              <Text style={styles.body}>{proseFromAnswer(answerText)}</Text>
-            ) : (
-              points.map((point, index) => (
-                <Text key={`${index}-${point}`} style={styles.body}>
-                  • {point}
-                </Text>
-              ))
-            )}
-            {live.answer.sources.length > 0 ? (
-              <Text style={styles.muted}>
-                Sources: {uniqueAnswerSources(live.answer.sources).map((source) => source.title).join(", ")}
-              </Text>
+                  : "Talking points appear here when the desktop session generates an answer."
+              }
+              error={false}
+            />
+            {!live.answer.streaming && live.answer.sources.length > 0 ? (
+              <View style={styles.sourceRow}>
+                <Text style={styles.label}>Sources</Text>
+                {uniqueAnswerSources(live.answer.sources).map((source) => (
+                  <Text key={source.sourceId} style={styles.sourceChip}>
+                    {source.title}
+                  </Text>
+                ))}
+              </View>
             ) : null}
-            {live.answer.knowledgeMissing ? (
+            {!live.answer.streaming && live.answer.knowledgeMissing ? (
               <Text style={styles.muted}>
                 Selected knowledge did not contain evidence for this answer.
               </Text>
@@ -257,7 +302,9 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
         <View style={styles.card}>
           <Text style={styles.label}>Transcript</Text>
           {live.lines.length === 0 && !live.partial && live.questions.length === 0 ? (
-            <Text style={styles.muted}>Waiting for desktop transcript events.</Text>
+            <Text style={styles.muted}>
+              {emptyTranscriptCopy(connection, live.desktopStatus)}
+            </Text>
           ) : (
             <>
               {live.lines.map((line) => (
@@ -276,20 +323,26 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
                   live.answer.answerStyle,
                 );
                 return (
-                  <View key={question.questionId} style={{ marginTop: 12 }}>
-                    <Text style={styles.body}>{question.text}</Text>
+                  <View key={question.questionId} style={styles.chatTurn}>
+                    <View style={[styles.chatRow, styles.chatIncoming]}>
+                      <Text style={[styles.chatBubble, styles.chatIncomingBubble]}>
+                        {question.text}
+                      </Text>
+                    </View>
                     {answer ? (
-                      answer.answerStyle === "full_response" ? (
-                        <Text style={styles.body}>{proseFromAnswer(answer.text)}</Text>
-                      ) : (
-                        talkingPointsFromAnswer(answer.text).map((point, index) => (
-                          <Text key={`${question.questionId}-${index}`} style={styles.body}>
-                            • {point}
-                          </Text>
-                        ))
-                      )
+                      <View style={[styles.chatRow, styles.chatOutgoing]}>
+                        <View style={[styles.chatBubble, styles.chatOutgoingBubble]}>
+                          <AnswerBody
+                            text={answer.text}
+                            style={answer.answerStyle}
+                            streaming={answer.streaming}
+                            empty=""
+                            error={false}
+                          />
+                        </View>
+                      </View>
                     ) : (
-                      <Text style={styles.muted}>No answer yet.</Text>
+                      <Text style={[styles.muted, styles.chatNote]}>No answer yet.</Text>
                     )}
                   </View>
                 );
@@ -313,7 +366,11 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
         </View>
       ) : null}
 
-      {live.error ? <Text style={styles.dangerText}>{live.error}</Text> : null}
+      {live.error ? (
+        <View style={styles.banner}>
+          <Text style={styles.dangerText}>{live.error}</Text>
+        </View>
+      ) : null}
 
       {live.desktopStatus === "ended" ? (
         <Pressable
@@ -327,19 +384,51 @@ export function LiveScreen({ session, onBack, onReviewHistory }: LiveScreenProps
   );
 }
 
-function connectionLabel(status: ConnectionState): string {
-  switch (status) {
-    case "connected":
-      return "Connected";
-    case "connecting":
-      return "Connecting";
-    case "reconnecting":
-      return "Reconnecting and catching up";
-    case "unauthorized":
-      return "Sign-in required";
-    case "offline":
-      return "Offline";
-    default:
-      return "Idle";
+function AnswerBody({
+  text,
+  style,
+  streaming,
+  empty,
+  error,
+}: {
+  text: string;
+  style: AnswerStyle;
+  streaming: boolean;
+  empty: string;
+  error: boolean;
+}) {
+  if (!text.trim()) {
+    return (
+      <Text style={error ? styles.dangerText : styles.muted}>
+        {streaming ? "The desktop session is generating an answer…" : empty}
+      </Text>
+    );
   }
+  if (style === "full_response") {
+    return <Text style={styles.body}>{proseFromAnswer(text)}</Text>;
+  }
+  const points = talkingPointsFromAnswer(text);
+  if (points.length === 0) {
+    return <Text style={styles.muted}>{empty}</Text>;
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      {points.map((point, index) => (
+        <View key={`${index}-${point}`} style={styles.pointRow}>
+          <View style={styles.pointDot} />
+          <Text style={[styles.body, { flex: 1 }]}>{point}</Text>
+        </View>
+      ))}
+      {streaming ? (
+        <Text style={styles.muted}>The desktop session is still generating…</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function formatClock(audioMs: number): string {
+  const total = Math.max(0, Math.round(audioMs / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
