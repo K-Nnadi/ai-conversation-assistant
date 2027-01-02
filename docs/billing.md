@@ -38,7 +38,7 @@ If a required Stripe value is missing, checkout or webhook verification returns 
 - `POST /v1/billing/portal` — Stripe customer portal when a customer ID exists
 - `POST /v1/billing/webhook` — Stripe webhook receiver
 
-Session start and resume require remaining allowance. Audio ingest meters captured milliseconds and charges entitlement milliseconds separately. When the allowance reaches zero, capture stops with `allowance_exhausted`.
+Session start and resume require remaining allowance. Audio ingest meters captured milliseconds and charges entitlement milliseconds separately. When the allowance reaches zero, capture stops with `allowance_exhausted`. The desktop overlay then shows a blocking modal: it cannot be dismissed by clicking outside, and listening, replies, and starting another session stay blocked until the allowance is restored. The modal reuses the billing catalog and `POST /v1/billing/checkout` so the user can buy a session pass or subscribe to Pro.
 
 ## Webhooks
 

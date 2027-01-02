@@ -60,8 +60,21 @@ async function readError(response: Response): Promise<string> {
   return text || `API request failed: ${response.status}`;
 }
 
+export interface BillingPlan {
+  id: "free" | "session_pass" | "pro";
+  name: string;
+  allowanceMs: number;
+  priceGbp: number;
+  billing: "none" | "one_off" | "monthly";
+}
+
 export async function getEntitlement(): Promise<EntitlementSnapshot> {
   return authorized<EntitlementSnapshot>("/v1/billing/entitlement");
+}
+
+export async function getPlans(): Promise<BillingPlan[]> {
+  const body = await authorized<{ plans: BillingPlan[] }>("/v1/billing/plans");
+  return body.plans;
 }
 
 export async function startCheckout(

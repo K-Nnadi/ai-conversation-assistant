@@ -34,9 +34,16 @@ import {
 } from "./capture";
 import {
   getEntitlement,
+  getPlans,
   startCheckout,
+  type BillingPlan,
   type EntitlementSnapshot,
 } from "./billing-client";
+import { EntitlementExhaustedModal } from "./EntitlementExhaustedModal";
+import {
+  isAllowanceExhaustedSignal,
+  isEntitlementExhausted,
+} from "./entitlement-gate";
 import { attachSessionSource, createDraft, updateDraft } from "./api";
 import { loadAnswerStyle, saveAnswerStyle } from "./answer-style";
 import { HistoryPanel } from "./HistoryPanel";
@@ -107,7 +114,9 @@ export function App() {
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [entitlement, setEntitlement] = useState<EntitlementSnapshot | null>(null);
+  const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([]);
   const [billingError, setBillingError] = useState<string | null>(null);
+  const [billingBusy, setBillingBusy] = useState(false);
   const [view, setView] = useState<"live" | "prepare" | "history">("live");
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [livePane, setLivePane] = useState<"answers" | "transcript">("answers");
@@ -118,6 +127,8 @@ export function App() {
   const saveHistory = prep.saveHistory;
   const clientRef = useRef<SessionClient | null>(null);
   const pumpRef = useRef<number | null>(null);
+  const allowanceStopRef = useRef(false);
+  const stopForAllowanceRef = useRef<() => Promise<void>>(async () => undefined);
 
   function updatePrep(next: PrepState) {
     prepRef.current = next;
@@ -127,9 +138,29 @@ export function App() {
   async function refreshEntitlement() {
     try {
       setEntitlement(await getEntitlement());
+    } catch (error) {
+      setBillingError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function refreshPlans() {
+    try {
+      setBillingPlans(await getPlans());
+    } catch (error) {
+      logDesktopError("billing catalog failed", { error });
+    }
+  }
+
+  async function openCheckout(plan: "session_pass" | "pro") {
+    setBillingBusy(true);
+    try {
+      const checkout = await startCheckout(plan);
+      window.open(checkout.url, "_blank", "noopener,noreferrer");
       setBillingError(null);
     } catch (error) {
       setBillingError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBillingBusy(false);
     }
   }
 
@@ -149,13 +180,17 @@ export function App() {
   }
 
   useEffect(() => {
+    void refreshEntitlement();
+    void refreshPlans();
+  }, []);
+
+  useEffect(() => {
     let unlisten: (() => void) | undefined;
     void (async () => {
       try {
         await refreshDevices();
         setSnapshot(await getCaptureSnapshot());
         unlisten = await onCaptureUpdate(setSnapshot);
-        await refreshEntitlement();
       } catch (error) {
         logDesktopError("overlay startup failed", { error });
         setSnapshot({
@@ -207,13 +242,48 @@ export function App() {
       await action();
     } catch (error) {
       logDesktopError("session action failed", { error });
-      setSessionError(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      setSessionError(message);
+      if (isAllowanceExhaustedSignal(message)) {
+        void stopForAllowanceRef.current();
+      }
     } finally {
       setBusy(false);
     }
   }
 
+  async function stopLiveSessionForAllowance() {
+    if (allowanceStopRef.current) {
+      return;
+    }
+    allowanceStopRef.current = true;
+    stopPump();
+    try {
+      setSnapshot(await stopCapture());
+    } catch (error) {
+      logDesktopError("stop capture after allowance exhausted failed", { error });
+      setSnapshot(idleSnapshot);
+    }
+    try {
+      await clientRef.current?.end(prepRef.current.saveHistory);
+    } catch (error) {
+      logDesktopError("end session after allowance exhausted failed", { error });
+    }
+    clientRef.current = null;
+    setLinkStatus("offline");
+    updatePrep({ ...prepRef.current, draftId: null });
+    setMaterialsOpen(false);
+    await refreshEntitlement();
+    allowanceStopRef.current = false;
+  }
+  stopForAllowanceRef.current = stopLiveSessionForAllowance;
+
   async function handleStart(sourceIds = prepRef.current.selectedSourceIds) {
+    if (isEntitlementExhausted(entitlement)) {
+      setMaterialsOpen(false);
+      await refreshEntitlement();
+      return;
+    }
     await run(async () => {
       const currentPrep = prepRef.current;
       setTranscript(resetTranscriptState());
@@ -221,6 +291,12 @@ export function App() {
       const client = new SessionClient(
         (event) => {
           setTranscript((current) => applySessionEvent(current, event));
+          if (
+            event.payload.type === "session.error" &&
+            isAllowanceExhaustedSignal(event.payload.code)
+          ) {
+            void stopForAllowanceRef.current();
+          }
         },
         setLinkStatus,
       );
@@ -279,12 +355,17 @@ export function App() {
       });
       setSnapshot(await startCapture(deviceId ?? undefined));
       startPump();
+      await refreshEntitlement();
     });
   }
 
   async function handlePauseOrResume() {
     await run(async () => {
       if (snapshot.status === "paused") {
+        if (isEntitlementExhausted(entitlement)) {
+          await stopLiveSessionForAllowance();
+          return;
+        }
         await clientRef.current?.resume();
         setSnapshot(await resumeCapture());
         startPump();
@@ -309,6 +390,9 @@ export function App() {
   }
 
   async function handleReply() {
+    if (isEntitlementExhausted(entitlement)) {
+      return;
+    }
     await run(async () => {
       await clientRef.current?.setAnswerStyle(answerStyle);
       await clientRef.current?.reply(answerStyle);
@@ -365,6 +449,21 @@ export function App() {
   const capturing = snapshot.status === "capturing";
   const paused = snapshot.status === "paused";
   const active = capturing || paused;
+  const entitlementExhausted = isEntitlementExhausted(entitlement);
+
+  useEffect(() => {
+    if (!entitlementExhausted) {
+      return;
+    }
+    setMaterialsOpen(false);
+    if (capturing || paused) {
+      void stopForAllowanceRef.current();
+    }
+    const timer = window.setInterval(() => {
+      void refreshEntitlement();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [entitlementExhausted, capturing, paused]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -388,22 +487,26 @@ export function App() {
 
   const dark = colorScheme === "dark";
   const fullyOpaque = opacity >= 100;
-  const startBlockedReason = !consent
-    ? "Turn on permission to capture this audio to enable Start."
-    : devices.length === 0
-      ? "Choose an output device before starting."
-      : busy
-        ? "Wait for the current action to finish."
-        : capturing || paused
-          ? "A session is already running. Pause or stop it first."
+  const startBlockedReason = entitlementExhausted
+    ? "Assistance time is used up. Buy more time to start another session."
+    : !consent
+      ? "Turn on permission to capture this audio to enable Start."
+      : devices.length === 0
+        ? "Choose an output device before starting."
+        : busy
+          ? "Wait for the current action to finish."
+          : capturing || paused
+            ? "A session is already running. Pause or stop it first."
+            : null;
+  const replyBlockedReason = entitlementExhausted
+    ? "Assistance time is used up. Replies stay blocked until more time is added."
+    : !capturing
+      ? "Start capture to request a reply."
+      : transcript.lines.length === 0
+        ? "A reply needs at least one transcript line."
+        : busy
+          ? "Wait for the current action to finish."
           : null;
-  const replyBlockedReason = !capturing
-    ? "Start capture to request a reply."
-    : transcript.lines.length === 0
-      ? "A reply needs at least one transcript line."
-      : busy
-        ? "Wait for the current action to finish."
-        : null;
 
   return (
     <div className="overlay-shell">
@@ -704,7 +807,12 @@ export function App() {
                         onClick={() => {
                           void handleReply();
                         }}
-                        disabled={!capturing || busy || transcript.lines.length === 0}
+                        disabled={
+                          entitlementExhausted ||
+                          !capturing ||
+                          busy ||
+                          transcript.lines.length === 0
+                        }
                         title={replyBlockedReason ?? "Reply, request a suggested reply"}
                         aria-label="Reply, request a suggested reply"
                       >
@@ -835,12 +943,9 @@ export function App() {
                     <Button
                       size="xs"
                       variant="light"
-                      disabled={busy || active}
+                      disabled={busy || billingBusy || active || entitlementExhausted}
                       onClick={() => {
-                        void run(async () => {
-                          const checkout = await startCheckout("session_pass");
-                          window.open(checkout.url, "_blank", "noopener,noreferrer");
-                        });
+                        void openCheckout("session_pass");
                       }}
                     >
                       Session pass
@@ -848,12 +953,9 @@ export function App() {
                     <Button
                       size="xs"
                       variant="light"
-                      disabled={busy || active}
+                      disabled={busy || billingBusy || active || entitlementExhausted}
                       onClick={() => {
-                        void run(async () => {
-                          const checkout = await startCheckout("pro");
-                          window.open(checkout.url, "_blank", "noopener,noreferrer");
-                        });
+                        void openCheckout("pro");
                       }}
                     >
                       Pro
@@ -1000,9 +1102,19 @@ export function App() {
             <div className="ios-actions">
               <Button
                 onClick={() => {
+                  if (entitlementExhausted) {
+                    return;
+                  }
                   setMaterialsOpen(true);
                 }}
-                disabled={!consent || busy || capturing || paused || devices.length === 0}
+                disabled={
+                  entitlementExhausted ||
+                  !consent ||
+                  busy ||
+                  capturing ||
+                  paused ||
+                  devices.length === 0
+                }
                 aria-describedby={
                   view === "live" && startBlockedReason
                     ? "start-blocked-reason"
@@ -1016,7 +1128,11 @@ export function App() {
                 onClick={() => {
                   void handlePauseOrResume();
                 }}
-                disabled={busy || (!capturing && !paused)}
+                disabled={
+                  busy ||
+                  entitlementExhausted ||
+                  (!capturing && !paused)
+                }
                 title={
                   !capturing && !paused
                     ? "Pause is available after capture starts."
@@ -1046,13 +1162,29 @@ export function App() {
           </div>
         )}
         <StartMaterialsPrompt
-          opened={materialsOpen}
+          opened={materialsOpen && !entitlementExhausted}
           prep={prep}
           busy={busy}
           onPrepChange={updatePrep}
           onCancel={() => setMaterialsOpen(false)}
           onConfirm={async (selectedSourceIds) => {
             await handleStart(selectedSourceIds);
+          }}
+        />
+        <EntitlementExhaustedModal
+          opened={entitlementExhausted}
+          entitlement={entitlement}
+          plans={billingPlans}
+          busy={billingBusy}
+          error={billingError}
+          onCheckout={(plan) => {
+            void openCheckout(plan);
+          }}
+          onRefresh={() => {
+            void refreshEntitlement();
+          }}
+          onCloseOverlay={() => {
+            void handleClose();
           }}
         />
       </div>
