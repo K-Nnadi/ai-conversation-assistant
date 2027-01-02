@@ -42,7 +42,8 @@ class FakeProvider {
   }
 }
 
-const AUTH_SECRET = "dev-only-conversation-assistant";
+const AUTH_SECRET = "realtime-test-secret";
+process.env.DEV_AUTH_SECRET = AUTH_SECRET;
 const sessionConfig = {
   mode: "technical_qa" as const,
   history: "save" as const,

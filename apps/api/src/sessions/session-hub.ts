@@ -46,6 +46,7 @@ import {
 import { generateSessionReview } from "../history/summary";
 import type { KnowledgeHit } from "../knowledge/types";
 import { pcm16leToWav } from "../history/wav";
+import { MAX_AUDIO_FRAME_BYTES } from "../realtime/limits";
 import { SessionEventLog } from "./event-log";
 import { EntitlementService } from "../billing/entitlement-service";
 import { MemoryEntitlementStore } from "../billing/entitlement-store";
@@ -98,7 +99,7 @@ export interface SessionHubHooks {
       },
     ): Promise<void>;
   };
-  openaiKey?: () => string | null;
+  openaiKey?: (userId: string) => string | null;
 }
 
 export interface LiveSession {
@@ -173,8 +174,12 @@ export class SessionHub {
 
   constructor(
     private readonly dataSource: DataSource | null,
-    private readonly providerFactory: () => TranscriptionProvider = selectTranscriptionProvider,
-    private readonly answerProviderFactory: () => AnswerProvider | null = selectAnswerProvider,
+    private readonly providerFactory: (
+      userId: string,
+    ) => TranscriptionProvider = () => selectTranscriptionProvider(),
+    private readonly answerProviderFactory: (
+      userId: string,
+    ) => AnswerProvider | null = () => selectAnswerProvider(),
     private readonly hooks: SessionHubHooks = {},
     private readonly entitlements: EntitlementService = new EntitlementService(
       new MemoryEntitlementStore(),
@@ -631,6 +636,9 @@ export class SessionHub {
     }
     session.lastAudioSequence = sequence;
     const pcm = decodeBase64Pcm(payload);
+    if (pcm.byteLength === 0 || pcm.byteLength > MAX_AUDIO_FRAME_BYTES) {
+      return;
+    }
     this.captureRecording(session, pcm);
     const chunkMs = audioMsFromPcm16leBytes(pcm.byteLength);
     const usage = await this.entitlements.consume(session.userId, chunkMs);
@@ -655,7 +663,7 @@ export class SessionHub {
       return;
     }
     try {
-      const provider = this.providerFactory();
+      const provider = this.providerFactory(session.userId);
       session.transcription = await provider.start({
         sampleRate: TRANSCRIPT_SAMPLE_RATE,
         language: session.config.sourceLanguage,
@@ -756,7 +764,7 @@ export class SessionHub {
       });
     }
 
-    const provider = this.answerProviderFactory();
+    const provider = this.answerProviderFactory(session.userId);
     if (!provider) {
       this.publish(session, {
         type: "session.error",
@@ -1276,7 +1284,7 @@ export class SessionHub {
     });
     try {
       const review = await generateSessionReview({
-        apiKey: this.hooks.openaiKey?.() ?? null,
+        apiKey: this.hooks.openaiKey?.(session.userId) ?? null,
         transcript,
         questions,
         answers,

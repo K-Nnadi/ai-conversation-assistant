@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { assertSafeDevAuthSecret } from "./dev-auth-secret";
 
 export interface DevAuthUser {
   id: string;
@@ -16,13 +17,14 @@ export function issueDevToken(
   secret: string,
   ttlMs = 12 * 60 * 60 * 1000,
 ): string {
+  const safeSecret = assertSafeDevAuthSecret(secret);
   const payload: TokenPayload = {
     sub: user.id,
     name: user.displayName,
     exp: Date.now() + ttlMs,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const signature = sign(encoded, secret);
+  const signature = sign(encoded, safeSecret);
   return `${encoded}.${signature}`;
 }
 
@@ -30,6 +32,7 @@ export function verifyDevToken(
   token: string | undefined,
   secret: string,
 ): DevAuthUser {
+  const safeSecret = assertSafeDevAuthSecret(secret);
   if (!token) {
     throw new Error("Missing development auth token");
   }
@@ -37,7 +40,7 @@ export function verifyDevToken(
   if (!encoded || !signature) {
     throw new Error("Invalid development auth token");
   }
-  const expected = sign(encoded, secret);
+  const expected = sign(encoded, safeSecret);
   const left = Buffer.from(signature);
   const right = Buffer.from(expected);
   if (left.length !== right.length || !timingSafeEqual(left, right)) {

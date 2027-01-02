@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { loadConfig } from "../config";
+import { toRateLimitHttp } from "../rate-limit";
 import { readBearerToken, verifyDevToken } from "./dev-auth";
 
 export function requireUser(authorization: string | undefined) {
@@ -16,6 +17,10 @@ export function requireUser(authorization: string | undefined) {
 export function toHttpError(error: unknown): HttpException {
   if (error instanceof HttpException) {
     return error;
+  }
+  const limited = toRateLimitHttp(error);
+  if (limited) {
+    return limited;
   }
   const message = error instanceof Error ? error.message : "Request failed";
   if (message === "Session not found" || message === "Knowledge source not found") {

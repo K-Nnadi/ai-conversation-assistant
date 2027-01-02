@@ -15,6 +15,7 @@ import { loadConfig } from "../config";
 import { readBearerToken, verifyDevToken } from "../auth/dev-auth";
 import { parseEntityId } from "../db/ids";
 import { KnowledgeService } from "../knowledge/knowledge-service";
+import { RATE_LIMITS, enforceRateLimit, toRateLimitHttp } from "../rate-limit";
 import { SessionHub } from "./session-hub";
 
 @Controller("/v1/sessions")
@@ -31,6 +32,11 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
+      enforceRateLimit(
+        `session-create:${user.id}`,
+        RATE_LIMITS.sessionCreate.limit,
+        RATE_LIMITS.sessionCreate.windowMs,
+      );
       return await this.sessions.createSession(
         user.id,
         user.displayName,
@@ -164,6 +170,11 @@ export class SessionsController {
           ? undefined
           : parseEntityId(body.sourceId);
       if (!sourceId && body.contentBase64 && body.filename) {
+        enforceRateLimit(
+          `upload:${user.id}`,
+          RATE_LIMITS.upload.limit,
+          RATE_LIMITS.upload.windowMs,
+        );
         const uploaded = await this.knowledge.upload(user.id, user.displayName, {
           filename: body.filename,
           mimeType: body.mimeType,
@@ -176,6 +187,11 @@ export class SessionsController {
         if (existing) {
           sourceId = existing.id;
         } else {
+          enforceRateLimit(
+            `url-fetch:${user.id}`,
+            RATE_LIMITS.urlFetch.limit,
+            RATE_LIMITS.urlFetch.windowMs,
+          );
           const added = await this.knowledge.addUrl(user.id, user.displayName, {
             url: body.url,
             title: body.title,
@@ -204,6 +220,11 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
+      enforceRateLimit(
+        `index:${user.id}`,
+        RATE_LIMITS.index.limit,
+        RATE_LIMITS.index.windowMs,
+      );
       this.sessions.getSession(parseEntityId(id), user.id);
       return await this.knowledge.index(user.id, parseEntityId(sourceId));
     } catch (error) {
@@ -299,7 +320,18 @@ export class SessionsController {
   ) {
     try {
       const user = this.requireUser(authorization);
-      return await this.sessions.requestReply(parseEntityId(id), user.id, body ?? {});
+      const sessionId = parseEntityId(id);
+      enforceRateLimit(
+        `reply:${user.id}:${sessionId}`,
+        RATE_LIMITS.reply.limit,
+        RATE_LIMITS.reply.windowMs,
+      );
+      enforceRateLimit(
+        `reply-hour:${user.id}`,
+        RATE_LIMITS.replyHour.limit,
+        RATE_LIMITS.replyHour.windowMs,
+      );
+      return await this.sessions.requestReply(sessionId, user.id, body ?? {});
     } catch (error) {
       throw this.toHttp(error);
     }
@@ -349,6 +381,10 @@ export class SessionsController {
   private toHttp(error: unknown): HttpException {
     if (error instanceof HttpException) {
       return error;
+    }
+    const limited = toRateLimitHttp(error);
+    if (limited) {
+      return limited;
     }
     const message = error instanceof Error ? error.message : "Request failed";
     if (message === "Session not found") {

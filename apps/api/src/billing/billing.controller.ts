@@ -19,6 +19,7 @@ import { StripeConfigError, readStripeConfig } from "./stripe-config";
 import { StripeSignatureError } from "./stripe-signature";
 import type { StripeGateway } from "./types";
 import { processStripeWebhook } from "./webhook";
+import { RATE_LIMITS, enforceRateLimit, toRateLimitHttp } from "../rate-limit";
 
 @Controller("/v1/billing")
 export class BillingController {
@@ -47,6 +48,15 @@ export class BillingController {
     @Body() body: { plan?: string },
   ) {
     const user = this.requireUser(authorization);
+    try {
+      enforceRateLimit(
+        `checkout:${user.id}`,
+        RATE_LIMITS.checkout.limit,
+        RATE_LIMITS.checkout.windowMs,
+      );
+    } catch (error) {
+      throw this.toHttp(error);
+    }
     const plan = body?.plan ?? "";
     if (!isPaidPlanId(plan)) {
       throw new HttpException(
@@ -123,6 +133,10 @@ export class BillingController {
   private toHttp(error: unknown): HttpException {
     if (error instanceof HttpException) {
       return error;
+    }
+    const limited = toRateLimitHttp(error);
+    if (limited) {
+      return limited;
     }
     if (error instanceof StripeConfigError) {
       return new HttpException(error.message, HttpStatus.SERVICE_UNAVAILABLE);

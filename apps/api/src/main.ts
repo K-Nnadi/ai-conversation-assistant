@@ -9,7 +9,7 @@ import { AppModule } from "./app.module";
 import { EntitlementService } from "./billing/entitlement-service";
 import { PostgresEntitlementStore } from "./billing/entitlement-store";
 import { LiveStripeGateway } from "./billing/stripe-gateway";
-import { loadConfig } from "./config";
+import { assertLocalApiConfig } from "./config";
 import { createDataSource } from "./db/data-source";
 import { migrate } from "./db/migrate";
 import { HistoryService } from "./history/history-service";
@@ -21,7 +21,7 @@ import { SessionHub } from "./sessions/session-hub";
 import { CredentialStore } from "./settings/credential-store";
 
 async function bootstrap() {
-  const config = loadConfig();
+  const config = assertLocalApiConfig();
   await migrate(config.databaseUrl);
   const dataSource = createDataSource(config.databaseUrl);
   await dataSource.initialize();
@@ -37,8 +37,8 @@ async function bootstrap() {
   const stripe = new LiveStripeGateway();
   const sessions = new SessionHub(
     dataSource,
-    () => credentials.resolveProvider(),
-    () => credentials.resolveAnswerProvider(),
+    (userId) => credentials.resolveProvider(userId),
+    (userId) => credentials.resolveAnswerProvider(userId),
     {
       knowledge: {
         assertReady: (userId, sourceIds, proceedWithoutFailed) =>
@@ -57,8 +57,8 @@ async function bootstrap() {
         saveSummary: (sessionId, summary) => history.saveSummary(sessionId, summary),
         saveReview: (sessionId, review) => history.saveReview(sessionId, review),
       },
-      openaiKey: () =>
-        mergeProviderEnv(credentials.savedSettings()).OPENAI_API_KEY?.trim() ||
+      openaiKey: (userId) =>
+        mergeProviderEnv(credentials.savedSettings(userId)).OPENAI_API_KEY?.trim() ||
         null,
     },
     entitlements,

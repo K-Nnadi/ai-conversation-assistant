@@ -3,9 +3,12 @@ import { createServer, type Server } from "node:http";
 import { WebSocket } from "ws";
 import { issueDevToken } from "../auth/dev-auth";
 import { SessionHub } from "../sessions/session-hub";
+import { apiRateLimiter } from "../rate-limit";
 import { attachRealtime } from "./attach-realtime";
+import { MAX_AUDIO_FRAME_BYTES } from "./limits";
 
-const AUTH_SECRET = "dev-only-conversation-assistant";
+const AUTH_SECRET = "realtime-test-secret";
+process.env.DEV_AUTH_SECRET = AUTH_SECRET;
 
 const sessionConfig = {
   mode: "technical_qa" as const,
@@ -20,6 +23,7 @@ const sessionConfig = {
 let server: Server | null = null;
 
 afterEach(async () => {
+  apiRateLimiter.reset();
   if (!server) {
     return;
   }
@@ -88,6 +92,43 @@ describe("realtime attach auth", () => {
     await waitForOpen(silentSocket);
     const silentClose = await waitForClose(silentSocket);
     expect(silentClose).toBe(4401);
+  });
+
+  test("rejects an oversized audio frame", async () => {
+    const hub = new SessionHub(null);
+    const created = await hub.createSession("dev-user", "Dev", sessionConfig);
+    const port = await listen(hub);
+    const token = issueDevToken(
+      { id: "dev-user", displayName: "Dev" },
+      AUTH_SECRET,
+    );
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${port}/v1/realtime?sessionId=${created.id}&lastAcknowledgedSequence=0`,
+    );
+    const errors: string[] = [];
+    socket.on("message", (raw) => {
+      const parsed = JSON.parse(String(raw)) as {
+        payload?: { type?: string; code?: string };
+      };
+      if (parsed.payload?.type === "session.error") {
+        errors.push(parsed.payload.code ?? "");
+      }
+    });
+    await waitForOpen(socket);
+    socket.send(JSON.stringify({ type: "auth", token }));
+    await Bun.sleep(40);
+    socket.send(
+      JSON.stringify({
+        type: "audio",
+        sequence: 1,
+        payload: Buffer.from(new Uint8Array(MAX_AUDIO_FRAME_BYTES + 2)).toString(
+          "base64",
+        ),
+      }),
+    );
+    await Bun.sleep(40);
+    expect(errors).toContain("invalid_realtime_message");
+    socket.close();
   });
 });
 

@@ -6,7 +6,7 @@ A desktop session now streams captured system audio to the local API and renders
 
 Provider credentials stay on the API. The desktop client never receives the full `DEEPGRAM_API_KEY` or `OPENAI_API_KEY`.
 
-You can enter a key from the overlay settings gear. The overlay sends the key to the local API, which stores it on this machine and later returns only whether a key is set plus a masked hint. You can also set the environment variables below. Saved overlay keys take precedence over environment keys.
+You can enter a key from the overlay settings gear. The overlay sends the key to the local API, which stores it for the signed-in user on this machine and later returns only whether a key is set plus a masked hint. One user cannot read, overwrite, or delete another user's saved key. You can also set the environment variables below. Saved overlay keys take precedence over environment keys.
 
 Selection order when the provider is `auto`:
 
@@ -39,7 +39,7 @@ bun run dev:desktop
 5. Optional: open the settings gear, choose Deepgram or OpenAI, paste the API key, and save. Clear key removes the saved secret.
 6. Confirm permission, choose the output device, and press Start. The overlay meters audio and shows live transcript lines.
 
-Development auth is `POST /v1/auth/dev`. Production Firebase Auth is still deferred.
+Development auth is `POST /v1/auth/dev`. The API accepts that sign-in only from a loopback caller, and it refuses to start without a unique `DEV_AUTH_SECRET`. Production Firebase Auth is still deferred.
 
 ## Realtime contract
 

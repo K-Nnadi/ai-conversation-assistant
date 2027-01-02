@@ -10,7 +10,7 @@ export class HealthController {
     await this.credentials.load();
     let transcriptionProvider = "unavailable";
     try {
-      transcriptionProvider = this.credentials.resolveProvider().name;
+      transcriptionProvider = this.credentials.resolveEnvironmentProvider().name;
     } catch {
       transcriptionProvider = "unavailable";
     }

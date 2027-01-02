@@ -35,6 +35,10 @@ interface StoredCredentials {
   openaiApiKey?: string;
 }
 
+interface StoredCredentialFile {
+  users: Record<string, StoredCredentials>;
+}
+
 const PROVIDERS = new Set<TranscriptionProviderChoice>([
   "auto",
   "deepgram",
@@ -42,8 +46,10 @@ const PROVIDERS = new Set<TranscriptionProviderChoice>([
   "windows-speech",
 ]);
 
+const LEGACY_USER_ID = "dev-user";
+
 export class CredentialStore {
-  private cache: StoredCredentials = { provider: "auto" };
+  private cache: StoredCredentialFile = { users: {} };
   private loaded = false;
 
   constructor(
@@ -57,36 +63,39 @@ export class CredentialStore {
     }
     try {
       const raw = await readFile(this.filePath, "utf8");
-      const parsed = JSON.parse(raw) as StoredCredentials;
-      this.cache = {
-        provider: PROVIDERS.has(parsed.provider) ? parsed.provider : "auto",
-        deepgramApiKey: parsed.deepgramApiKey,
-        openaiApiKey: parsed.openaiApiKey,
-      };
+      this.cache = parseCredentialFile(JSON.parse(raw) as unknown);
     } catch {
-      this.cache = { provider: "auto" };
+      this.cache = { users: {} };
     }
     this.loaded = true;
   }
 
-  savedSettings(): SavedTranscriptionSettings {
+  savedSettings(userId: string): SavedTranscriptionSettings {
+    const stored = this.userSettings(userId);
     return {
-      provider: this.cache.provider,
-      deepgramApiKey: this.cache.deepgramApiKey,
-      openaiApiKey: this.cache.openaiApiKey,
+      provider: stored.provider,
+      deepgramApiKey: stored.deepgramApiKey,
+      openaiApiKey: stored.openaiApiKey,
     };
   }
 
-  resolveProvider() {
-    return selectTranscriptionProvider(mergeProviderEnv(this.savedSettings()));
+  resolveProvider(userId: string) {
+    return selectTranscriptionProvider(mergeProviderEnv(this.savedSettings(userId)));
   }
 
-  resolveAnswerProvider(): AnswerProvider | null {
-    return resolveAnswerProviderFromSettings(this.savedSettings());
+  resolveEnvironmentProvider() {
+    return selectTranscriptionProvider(
+      mergeProviderEnv({ provider: "auto" }),
+    );
   }
 
-  publicSettings(): PublicTranscriptionSettings {
-    const merged = mergeProviderEnv(this.savedSettings());
+  resolveAnswerProvider(userId: string): AnswerProvider | null {
+    return resolveAnswerProviderFromSettings(this.savedSettings(userId));
+  }
+
+  publicSettings(userId: string): PublicTranscriptionSettings {
+    const stored = this.userSettings(userId);
+    const merged = mergeProviderEnv(this.savedSettings(userId));
     let activeProvider = "unavailable";
     try {
       activeProvider = selectTranscriptionProvider(merged).name;
@@ -95,35 +104,39 @@ export class CredentialStore {
     }
 
     return {
-      provider: this.cache.provider,
+      provider: stored.provider,
       deepgram: keyStatus(
-        this.cache.deepgramApiKey,
+        stored.deepgramApiKey,
         process.env.DEEPGRAM_API_KEY,
       ),
-      openai: keyStatus(this.cache.openaiApiKey, process.env.OPENAI_API_KEY),
+      openai: keyStatus(stored.openaiApiKey, process.env.OPENAI_API_KEY),
       activeProvider,
     };
   }
 
-  async save(input: {
-    provider?: string;
-    apiKey?: string;
-  }): Promise<PublicTranscriptionSettings> {
+  async save(
+    userId: string,
+    input: {
+      provider?: string;
+      apiKey?: string;
+    },
+  ): Promise<PublicTranscriptionSettings> {
     await this.load();
+    const current = { ...this.userSettings(userId) };
     if (input.provider) {
       const provider = input.provider.toLowerCase() as TranscriptionProviderChoice;
       if (!PROVIDERS.has(provider)) {
         throw new Error("Unknown transcription provider");
       }
-      this.cache.provider = provider;
+      current.provider = provider;
     }
 
     const apiKey = input.apiKey?.trim();
     if (apiKey) {
-      if (this.cache.provider === "openai") {
-        this.cache.openaiApiKey = apiKey;
-      } else if (this.cache.provider === "deepgram") {
-        this.cache.deepgramApiKey = apiKey;
+      if (current.provider === "openai") {
+        current.openaiApiKey = apiKey;
+      } else if (current.provider === "deepgram") {
+        current.deepgramApiKey = apiKey;
       } else {
         throw new Error(
           "Choose Deepgram or OpenAI before saving an API key",
@@ -131,34 +144,44 @@ export class CredentialStore {
       }
     }
 
+    this.cache.users[userId] = current;
     await this.persist();
-    return this.publicSettings();
+    return this.publicSettings(userId);
   }
 
-  async clear(provider: "deepgram" | "openai" | "all"): Promise<PublicTranscriptionSettings> {
+  async clear(
+    userId: string,
+    provider: "deepgram" | "openai" | "all",
+  ): Promise<PublicTranscriptionSettings> {
     await this.load();
+    const current = { ...this.userSettings(userId) };
     if (provider === "deepgram" || provider === "all") {
-      delete this.cache.deepgramApiKey;
+      delete current.deepgramApiKey;
     }
     if (provider === "openai" || provider === "all") {
-      delete this.cache.openaiApiKey;
+      delete current.openaiApiKey;
     }
     if (
       (provider === "deepgram" || provider === "all") &&
-      this.cache.provider === "deepgram" &&
-      !this.cache.deepgramApiKey
+      current.provider === "deepgram" &&
+      !current.deepgramApiKey
     ) {
-      this.cache.provider = "auto";
+      current.provider = "auto";
     }
     if (
       (provider === "openai" || provider === "all") &&
-      this.cache.provider === "openai" &&
-      !this.cache.openaiApiKey
+      current.provider === "openai" &&
+      !current.openaiApiKey
     ) {
-      this.cache.provider = "auto";
+      current.provider = "auto";
     }
+    this.cache.users[userId] = current;
     await this.persist();
-    return this.publicSettings();
+    return this.publicSettings(userId);
+  }
+
+  private userSettings(userId: string): StoredCredentials {
+    return this.cache.users[userId] ?? { provider: "auto" };
   }
 
   private async persist(): Promise<void> {
@@ -168,6 +191,35 @@ export class CredentialStore {
       mode: 0o600,
     });
   }
+}
+
+function parseCredentialFile(raw: unknown): StoredCredentialFile {
+  if (!raw || typeof raw !== "object") {
+    return { users: {} };
+  }
+  const value = raw as Record<string, unknown>;
+  if (value.users && typeof value.users === "object") {
+    const users: Record<string, StoredCredentials> = {};
+    for (const [userId, entry] of Object.entries(
+      value.users as Record<string, unknown>,
+    )) {
+      users[userId] = normalizeStored(entry);
+    }
+    return { users };
+  }
+  if ("provider" in value || "deepgramApiKey" in value || "openaiApiKey" in value) {
+    return { users: { [LEGACY_USER_ID]: normalizeStored(value) } };
+  }
+  return { users: {} };
+}
+
+function normalizeStored(raw: unknown): StoredCredentials {
+  const parsed = (raw ?? {}) as StoredCredentials;
+  return {
+    provider: PROVIDERS.has(parsed.provider) ? parsed.provider : "auto",
+    deepgramApiKey: parsed.deepgramApiKey,
+    openaiApiKey: parsed.openaiApiKey,
+  };
 }
 
 function keyStatus(

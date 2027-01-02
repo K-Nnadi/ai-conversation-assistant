@@ -30,4 +30,4 @@ bun run dev:api
 bun run --filter @conversation-assistant/mobile start
 ```
 
-Set `EXPO_PUBLIC_API_URL` when the phone cannot reach `http://127.0.0.1:3001`. A physical device needs the development machine's LAN address, and the API must listen on that interface.
+The API is local-only: it binds to loopback and accepts development sign-in only from this machine. Keep `EXPO_PUBLIC_API_URL` on `http://127.0.0.1:3001` for an emulator or simulator on the same machine. A physical phone on the LAN is outside this local-only setup.

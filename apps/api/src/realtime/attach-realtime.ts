@@ -8,7 +8,20 @@ import type { IncomingMessage, Server as HttpServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import { loadConfig } from "../config";
 import { verifyDevToken } from "../auth/dev-auth";
+import { isLoopbackAddress } from "../auth/loopback";
+import {
+  RATE_LIMITS,
+  RateLimitError,
+  apiRateLimiter,
+  enforceRateLimit,
+} from "../rate-limit";
 import type { SessionHub } from "../sessions/session-hub";
+import {
+  MAX_AUDIO_FRAME_BYTES,
+  MAX_AUDIO_PAYLOAD_CHARS,
+  MAX_WEBSOCKET_PAYLOAD_BYTES,
+} from "./limits";
+import { decodeBase64Pcm } from "@conversation-assistant/ai";
 
 const REALTIME_AUTH_TIMEOUT_MS = 5_000;
 
@@ -17,7 +30,11 @@ export function attachRealtime(
   sessions: SessionHub,
   options?: { authTimeoutMs?: number },
 ): void {
-  const wss = new WebSocketServer({ server, path: "/v1/realtime" });
+  const wss = new WebSocketServer({
+    server,
+    path: "/v1/realtime",
+    maxPayload: MAX_WEBSOCKET_PAYLOAD_BYTES,
+  });
   const authTimeoutMs = options?.authTimeoutMs ?? REALTIME_AUTH_TIMEOUT_MS;
 
   wss.on("connection", (socket, request) => {
@@ -33,7 +50,18 @@ async function handleConnection(
   authTimeoutMs: number,
   inbox: ReturnType<typeof createSocketInbox>,
 ): Promise<void> {
+  const remoteAddress = request.socket.remoteAddress ?? "";
+  let reservedUser: string | null = null;
+  let reservedIp = false;
   try {
+    if (!isLoopbackAddress(remoteAddress)) {
+      throw new Error("realtime is local-only");
+    }
+    enforceRateLimit(
+      `ws-connect:${remoteAddress || "loopback"}`,
+      RATE_LIMITS.websocketConnect.limit,
+      RATE_LIMITS.websocketConnect.windowMs,
+    );
     const parsed = new URL(request.url ?? "", "http://127.0.0.1");
     logRealtimeConnect(parsed);
     const cursor = resumeCursorSchema.parse({
@@ -45,6 +73,17 @@ async function handleConnection(
     const token = await inbox.readAuthToken(authTimeoutMs);
     const user = verifyDevToken(token, loadConfig().devAuthSecret);
     sessions.getSession(cursor.sessionId, user.id);
+
+    apiRateLimiter.acquire(
+      `ws-user:${user.id}`,
+      RATE_LIMITS.websocketPerUser,
+    );
+    reservedUser = user.id;
+    apiRateLimiter.acquire(
+      `ws-ip:${remoteAddress || "loopback"}`,
+      RATE_LIMITS.websocketPerIp,
+    );
+    reservedIp = true;
 
     const send = (payload: unknown) => {
       if (socket.readyState === socket.OPEN) {
@@ -69,8 +108,23 @@ async function handleConnection(
     inbox.onMessage((raw) => {
       void (async () => {
         try {
+          if (raw.length > MAX_WEBSOCKET_PAYLOAD_BYTES) {
+            throw new Error("realtime message too large");
+          }
           const message = clientRealtimeMessageSchema.parse(JSON.parse(raw));
           if (message.type === "audio") {
+            if (message.payload.length > MAX_AUDIO_PAYLOAD_CHARS) {
+              throw new Error("audio frame too large");
+            }
+            const pcm = decodeBase64Pcm(message.payload);
+            if (pcm.byteLength === 0 || pcm.byteLength > MAX_AUDIO_FRAME_BYTES) {
+              throw new Error("audio frame too large");
+            }
+            enforceRateLimit(
+              `ws-audio:${user.id}:${cursor.sessionId}`,
+              RATE_LIMITS.websocketAudio.limit,
+              RATE_LIMITS.websocketAudio.windowMs,
+            );
             await sessions.ingestAudio(
               cursor.sessionId,
               user.id,
@@ -86,7 +140,7 @@ async function handleConnection(
               send(event);
             }
           }
-        } catch {
+        } catch (error) {
           send({
             sessionId: cursor.sessionId,
             eventId: "realtime-error",
@@ -94,8 +148,14 @@ async function handleConnection(
             serverTimestamp: new Date().toISOString(),
             payload: {
               type: "session.error",
-              code: "invalid_realtime_message",
-              message: "The realtime message could not be processed.",
+              code:
+                error instanceof RateLimitError
+                  ? "rate_limited"
+                  : "invalid_realtime_message",
+              message:
+                error instanceof RateLimitError
+                  ? error.message
+                  : "The realtime message could not be processed.",
             },
           });
         }
@@ -105,9 +165,30 @@ async function handleConnection(
     socket.on("close", () => {
       inbox.dispose();
       unsubscribe();
+      if (reservedUser) {
+        apiRateLimiter.release(`ws-user:${reservedUser}`);
+      }
+      if (reservedIp) {
+        apiRateLimiter.release(`ws-ip:${remoteAddress || "loopback"}`);
+      }
     });
   } catch {
     inbox.dispose();
+    try {
+      enforceRateLimit(
+        `ws-auth-fail:${remoteAddress || "loopback"}`,
+        RATE_LIMITS.websocketAuthFail.limit,
+        RATE_LIMITS.websocketAuthFail.windowMs,
+      );
+    } catch {
+      // Already over the failure budget.
+    }
+    if (reservedUser) {
+      apiRateLimiter.release(`ws-user:${reservedUser}`);
+    }
+    if (reservedIp) {
+      apiRateLimiter.release(`ws-ip:${remoteAddress || "loopback"}`);
+    }
     socket.close(4401, "unauthorized");
   }
 }

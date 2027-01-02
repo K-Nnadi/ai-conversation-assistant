@@ -19,9 +19,9 @@ export class SettingsController {
 
   @Get("/transcription")
   async get(@Headers("authorization") authorization: string | undefined) {
-    this.requireUser(authorization);
+    const user = this.requireUser(authorization);
     await this.credentials.load();
-    return this.credentials.publicSettings();
+    return this.credentials.publicSettings(user.id);
   }
 
   @Put("/transcription")
@@ -29,9 +29,9 @@ export class SettingsController {
     @Headers("authorization") authorization: string | undefined,
     @Body() body: { provider?: string; apiKey?: string },
   ) {
-    this.requireUser(authorization);
+    const user = this.requireUser(authorization);
     try {
-      return await this.credentials.save(body ?? {});
+      return await this.credentials.save(user.id, body ?? {});
     } catch (error) {
       throw new HttpException(
         error instanceof Error ? error.message : "Unable to save settings",
@@ -45,11 +45,11 @@ export class SettingsController {
     @Headers("authorization") authorization: string | undefined,
     @Param("provider") provider: string,
   ) {
-    this.requireUser(authorization);
+    const user = this.requireUser(authorization);
     if (provider !== "deepgram" && provider !== "openai" && provider !== "all") {
       throw new HttpException("Unknown key slot", HttpStatus.BAD_REQUEST);
     }
-    return this.credentials.clear(provider);
+    return this.credentials.clear(user.id, provider);
   }
 
   private requireUser(authorization: string | undefined) {

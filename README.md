@@ -18,7 +18,7 @@ bun run typecheck
 
 ## API and overlay
 
-Copy the variables from [`.env.example`](.env.example). The API needs `DATABASE_URL`. You can enter a Deepgram or OpenAI key in overlay Settings, or set `DEEPGRAM_API_KEY` / `OPENAI_API_KEY` in the environment. Without a paid key, the Windows API falls back to local Microsoft speech recognition.
+Copy the variables from [`.env.example`](.env.example). The API needs `DATABASE_URL` and a unique `DEV_AUTH_SECRET`. It refuses to start when that secret is missing or still the documented default, and it binds only to a loopback address. Development sign-in at `POST /v1/auth/dev` is accepted only from this machine. You can enter a Deepgram or OpenAI key in overlay Settings, or set `DEEPGRAM_API_KEY` / `OPENAI_API_KEY` in the environment. Saved overlay keys belong to the signed-in user. Without a paid key, the Windows API falls back to local Microsoft speech recognition.
 
 ```bash
 bun run migrate

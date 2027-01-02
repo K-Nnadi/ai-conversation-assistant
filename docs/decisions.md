@@ -12,7 +12,7 @@ Working name: `conversation-assistant`. The product brand is still undecided.
 
 ## Confirmed for Phase 2
 
-- **Development auth:** Local HMAC tokens from `POST /v1/auth/dev`. Firebase remains deferred.
+- **Development auth:** Local HMAC tokens from `POST /v1/auth/dev`. The API stays local-only: loopback bind, loopback sign-in, and a required unique `DEV_AUTH_SECRET`. Firebase remains deferred.
 - **Realtime:** Authenticated WebSocket at `/v1/realtime` for PCM uplink and ordered session events, with resume from the last acknowledged sequence. The auth token is sent as the first websocket message, not as a query parameter.
 - **Transcription providers:** Deepgram when a Deepgram key is available, otherwise OpenAI when an OpenAI key is available, otherwise Windows speech recognition on Windows. Keys may come from overlay settings or environment variables and stay on the API.
 - **History:** Durable transcript events and segments are stored only when the session history preference is `save`. Raw audio is never retained.

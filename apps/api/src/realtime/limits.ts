@@ -1,0 +1,3 @@
+export const MAX_WEBSOCKET_PAYLOAD_BYTES = 64 * 1024;
+export const MAX_AUDIO_FRAME_BYTES = 12_800;
+export const MAX_AUDIO_PAYLOAD_CHARS = 24_000;
