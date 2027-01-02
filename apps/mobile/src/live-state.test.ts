@@ -218,4 +218,18 @@ describe("companion live state", () => {
     expect(restored.answer.text).toBe("- Start with the tradeoff.");
     expect(restored.question?.text).toBe("How do you handle retries?");
   });
+
+  test("hides key material from a live provider error", () => {
+    const state = applySessionEvent(
+      emptyLiveState,
+      envelope(1, {
+        type: "session.error",
+        code: "transcription_error",
+        message:
+          "Incorrect API key provided: sk-local******************-key. You can find your API key at https://platform.openai.com/account/api-keys.",
+      }),
+    );
+    expect(state.error).toBe("The API key was rejected.");
+    expect(state.error).not.toContain("sk-");
+  });
 });

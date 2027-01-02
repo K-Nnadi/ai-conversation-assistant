@@ -4,6 +4,7 @@ import {
   uniqueAnswerSources,
   type AnswerStyle,
 } from "@conversation-assistant/shared";
+import { sanitizeProviderError } from "./api-errors";
 
 export interface TranscriptLine {
   segmentId: string;
@@ -315,7 +316,7 @@ export function applySessionEvent(
     case "session.error":
       return {
         ...next,
-        error: event.payload.message,
+        error: sanitizeProviderError(event.payload.message),
         desktopStatus: next.desktopStatus === "ended" ? "ended" : next.desktopStatus,
         answer: { ...next.answer, streaming: false },
       };

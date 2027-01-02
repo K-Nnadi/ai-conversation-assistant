@@ -13,7 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { describeApiFailure } from "../api-errors";
+import { describeApiFailure, sanitizeProviderError } from "../api-errors";
 import {
   attachSessionSource,
   createDraft,
@@ -371,7 +371,9 @@ export function PrepScreen({ draftId, onBack }: PrepScreenProps) {
               <Text style={styles.body}>{source.title}</Text>
               <Text style={source.status === "failed" ? styles.dangerText : styles.muted}>
                 {source.status}
-                {source.errorMessage ? ` · ${source.errorMessage}` : ""}
+                {source.errorMessage
+                  ? ` · ${sanitizeProviderError(source.errorMessage)}`
+                  : ""}
               </Text>
               <Pressable
                 style={styles.secondaryButton}
